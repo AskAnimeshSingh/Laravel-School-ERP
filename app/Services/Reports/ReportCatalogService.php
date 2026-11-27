@@ -1,0 +1,90 @@
+<?php
+
+namespace App\Services\Reports;
+
+use App\Models\ReportDefinition;
+use App\Models\User;
+use Illuminate\Support\Collection;
+
+class ReportCatalogService
+{
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function defaultDefinitions(): array
+    {
+        return [
+            ['key' => 'academic.student_strength', 'module' => 'academic', 'name' => 'Student strength by class', 'name_hi' => 'कक्षानुसार विद्यार्थी संख्या', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 10],
+            ['key' => 'academic.attendance_summary', 'module' => 'academic', 'name' => 'Attendance summary', 'name_hi' => 'उपस्थिति सारांश', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 20],
+            ['key' => 'academic.attendance_daily', 'module' => 'academic', 'name' => 'Daily attendance register', 'name_hi' => 'दैनिक उपस्थिति रजिस्टर', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 30],
+            ['key' => 'academic.enrollment_pipeline', 'module' => 'academic', 'name' => 'Enquiry & admission pipeline', 'name_hi' => 'पूछताछ व प्रवेश पाइपलाइन', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 40],
+            ['key' => 'academic.homework_status', 'module' => 'academic', 'name' => 'Homework submission status', 'name_hi' => 'गृहकार्य स्थिति', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 50],
+            ['key' => 'academic.timetable_coverage', 'module' => 'academic', 'name' => 'Timetable coverage', 'name_hi' => 'समय सारिणी कवरेज', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 60],
+            ['key' => 'academic.exam_results', 'module' => 'academic', 'name' => 'Examination results summary', 'name_hi' => 'परीक्षा परिणाम सारांश', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 70],
+            ['key' => 'attendance.section_wise', 'module' => 'attendance', 'name' => 'Section-wise attendance %', 'name_hi' => 'अनुभागवार उपस्थिति', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 80],
+            ['key' => 'fees.collection_trend', 'module' => 'fees', 'name' => 'Fee collection trend', 'name_hi' => 'शुल्क संग्रह प्रवृत्ति', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 100],
+            ['key' => 'fees.defaulters', 'module' => 'fees', 'name' => 'Fee defaulters list', 'name_hi' => 'शुल्क बकाया सूची', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 110],
+            ['key' => 'fees.dues_aging', 'module' => 'fees', 'name' => 'Outstanding dues aging', 'name_hi' => 'बकाया आयु विश्लेषण', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 120],
+            ['key' => 'fees.collection_daily', 'module' => 'fees', 'name' => 'Daily collection register', 'name_hi' => 'दैनिक संग्रह रजिस्टर', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 130],
+            ['key' => 'fees.waiver_summary', 'module' => 'fees', 'name' => 'Fee waiver summary', 'name_hi' => 'शुल्क छूट सारांश', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 140],
+            ['key' => 'fees.refund_register', 'module' => 'fees', 'name' => 'Refund register', 'name_hi' => 'धनवापसी रजिस्टर', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 150],
+            ['key' => 'staff.headcount', 'module' => 'staff', 'name' => 'Staff headcount', 'name_hi' => 'स्टाफ संख्या', 'permission_key' => 'reports.hr', 'category' => 'hr', 'sort_order' => 200],
+            ['key' => 'staff.attendance', 'module' => 'staff', 'name' => 'Staff attendance summary', 'name_hi' => 'स्टाफ उपस्थिति', 'permission_key' => 'reports.hr', 'category' => 'hr', 'sort_order' => 210],
+            ['key' => 'staff.leave_balance', 'module' => 'staff', 'name' => 'Leave balance report', 'name_hi' => 'अवकाश शेष', 'permission_key' => 'reports.hr', 'category' => 'hr', 'sort_order' => 220],
+            ['key' => 'staff.payroll_summary', 'module' => 'staff', 'name' => 'Payroll summary', 'name_hi' => 'पेरोल सारांश', 'permission_key' => 'reports.hr', 'category' => 'hr', 'sort_order' => 230],
+            ['key' => 'accounts.expense_ledger', 'module' => 'accounts', 'name' => 'Expense ledger', 'name_hi' => 'खर्च खाता', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 300],
+            ['key' => 'accounts.reimbursement_status', 'module' => 'accounts', 'name' => 'Reimbursement status', 'name_hi' => 'प्रतिपूर्ति स्थिति', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 310],
+            ['key' => 'communication.notice_reach', 'module' => 'communication', 'name' => 'Notice publication log', 'name_hi' => 'सूचना प्रकाशन', 'permission_key' => 'reports.academic', 'category' => 'communication', 'sort_order' => 400],
+            ['key' => 'communication.dispatch_failures', 'module' => 'communication', 'name' => 'Failed dispatch log', 'name_hi' => 'विफल संदेश', 'permission_key' => 'reports.academic', 'category' => 'communication', 'sort_order' => 410],
+            ['key' => 'communication.complaints_sla', 'module' => 'communication', 'name' => 'Complaint resolution SLA', 'name_hi' => 'शिकायत SLA', 'permission_key' => 'reports.academic', 'category' => 'communication', 'sort_order' => 420],
+        ];
+    }
+
+    public function ensureDefaults(): int
+    {
+        $count = 0;
+
+        foreach ($this->defaultDefinitions() as $definition) {
+            ReportDefinition::query()->updateOrCreate(
+                ['key' => $definition['key']],
+                $definition + ['supports_export' => true, 'is_active' => true],
+            );
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * @return Collection<int, ReportDefinition>
+     */
+    public function listForUser(User $user): Collection
+    {
+        return ReportDefinition::query()
+            ->where('is_active', true)
+            ->orderBy('category')
+            ->orderBy('sort_order')
+            ->get()
+            ->filter(function (ReportDefinition $report) use ($user): bool {
+                if (! $report->permission_key) {
+                    return true;
+                }
+
+                return $user->hasPermission($report->permission_key);
+            })
+            ->values();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function categoryLabels(): array
+    {
+        return [
+            'academic' => 'Academic',
+            'financial' => 'Financial',
+            'hr' => 'HR & Payroll',
+            'communication' => 'Communication',
+        ];
+    }
+}

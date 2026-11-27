@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
+
+class PublicUploadService
+{
+    /**
+     * Store an upload under public/uploads and return the public-relative path.
+     *
+     * @param  list<string>  $allowedMimes
+     */
+    public function store(
+        UploadedFile $file,
+        string $directory,
+        array $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+        int $maxKb = 5120,
+    ): string {
+        if ($file->getSize() > $maxKb * 1024) {
+            throw new \InvalidArgumentException("File exceeds {$maxKb} KB limit.");
+        }
+
+        $mime = $file->getMimeType() ?: '';
+
+        if (! in_array($mime, $allowedMimes, true)) {
+            throw new \InvalidArgumentException('File type is not allowed.');
+        }
+
+        $directory = trim(str_replace(['..', '\\'], ['', '/'], $directory), '/');
+        $absoluteDir = public_path('uploads/'.$directory);
+
+        File::ensureDirectoryExists($absoluteDir);
+
+        $extension = strtolower($file->getClientOriginalExtension() ?: 'bin');
+        $filename = Str::uuid()->toString().'.'.$extension;
+        $file->move($absoluteDir, $filename);
+
+        return 'uploads/'.$directory.'/'.$filename;
+    }
+
+    public function delete(?string $relativePath): void
+    {
+        if (! $relativePath || ! str_starts_with($relativePath, 'uploads/')) {
+            return;
+        }
+
+        $absolute = public_path($relativePath);
+
+        if (is_file($absolute)) {
+            File::delete($absolute);
+        }
+    }
+}

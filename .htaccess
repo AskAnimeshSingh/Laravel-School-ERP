@@ -4,6 +4,13 @@
     </IfModule>
 
     RewriteEngine On
+    RewriteBase /newschool/
+
+    # Serve Vite build + uploads from /public while keeping root index.php
+    RewriteRule ^build/(.*)$ public/build/$1 [L]
+    RewriteRule ^uploads/(.*)$ public/uploads/$1 [L]
+    RewriteRule ^favicon\.ico$ public/favicon.ico [L]
+    RewriteRule ^robots\.txt$ public/robots.txt [L]
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
