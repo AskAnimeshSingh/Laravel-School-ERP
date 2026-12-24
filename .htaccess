@@ -4,7 +4,6 @@
     </IfModule>
 
     RewriteEngine On
-    RewriteBase /newschool/
 
     # Serve Vite build + uploads from /public while keeping root index.php
     RewriteRule ^build/(.*)$ public/build/$1 [L]
