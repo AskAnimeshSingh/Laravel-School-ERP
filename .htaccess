@@ -1,3 +1,5 @@
+DirectoryIndex index.php
+
 <IfModule mod_rewrite.c>
     <IfModule mod_negotiation.c>
         Options -MultiViews -Indexes
@@ -5,11 +7,21 @@
 
     RewriteEngine On
 
-    # Serve Vite build + uploads from /public while keeping root index.php
+    # Block access to hidden files/directories (e.g. .env, .git) except .well-known
+    RewriteCond %{REQUEST_URI} !/\.well-known
+    RewriteRule (^|/)\. - [F,L]
+
+    # Block direct access to application internals when index.php lives in root
+    RewriteRule ^(app|bootstrap|config|database|node_modules|resources|routes|storage|tests|vendor)/ - [F,L]
+    RewriteRule ^(artisan|boost\.json|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|vite\.config\.js)$ - [F,L]
+
+    # Serve public assets from /public while keeping root index.php
     RewriteRule ^build/(.*)$ public/build/$1 [L]
     RewriteRule ^uploads/(.*)$ public/uploads/$1 [L]
+    RewriteRule ^icons/(.*)$ public/icons/$1 [L]
     RewriteRule ^favicon\.ico$ public/favicon.ico [L]
     RewriteRule ^robots\.txt$ public/robots.txt [L]
+    RewriteRule ^offline\.html$ public/offline.html [L]
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
