@@ -13,7 +13,7 @@ DirectoryIndex index.php
 
     # Block direct access to application internals when index.php lives in root
     RewriteRule ^(app|bootstrap|config|database|node_modules|resources|routes|storage|tests|vendor)/ - [F,L]
-    RewriteRule ^(artisan|boost\.json|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|vite\.config\.js)$ - [F,L]
+    RewriteRule ^(artisan|deploy\.sh|boost\.json|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|vite\.config\.js)$ - [F,L]
 
     # Serve public assets from /public while keeping root index.php
     RewriteRule ^build/(.*)$ public/build/$1 [L]
