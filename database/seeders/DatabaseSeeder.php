@@ -15,6 +15,7 @@ class DatabaseSeeder extends Seeder
             RolesAndPermissionsSeeder::class,
             SidebarItemsSeeder::class,
             SettingsSeeder::class,
+            WebsiteContentSeeder::class,
             AcademicStructureSeeder::class,
             DemoUsersSeeder::class,
             AttendanceDemoSeeder::class,

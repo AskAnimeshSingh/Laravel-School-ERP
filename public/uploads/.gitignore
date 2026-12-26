@@ -1,3 +1,8 @@
 *
 !.gitignore
 !.htaccess
+!website/
+!website/brand/
+!website/brand/*.png
+!website/demo/
+!website/demo/*.jpg

@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 
 class SidebarService
 {
@@ -22,7 +23,7 @@ class SidebarService
         $version = Cache::get(self::CACHE_VERSION_KEY, 1);
         $cacheKey = "sidebar:{$roleCode}:{$locale}:u{$user->id}:v{$version}";
 
-        return Cache::remember($cacheKey, now()->addHour(), function () use ($user, $locale): array {
+        $tree = Cache::remember($cacheKey, now()->addHour(), function () use ($user, $locale): array {
             $items = SidebarItem::query()
                 ->whereNull('parent_id')
                 ->where('is_active', true)
@@ -32,6 +33,25 @@ class SidebarService
 
             return $this->mapVisible($items, $user, $locale);
         });
+
+        return $this->markActive($tree);
+    }
+
+    /**
+     * The highlight depends on the current page, so it is worked out after the
+     * cached menu is read.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @return list<array<string, mixed>>
+     */
+    private function markActive(array $items): array
+    {
+        return array_map(function (array $item): array {
+            $item['children'] = $this->markActive($item['children']);
+            $item['active'] = $this->isActive($item);
+
+            return $item;
+        }, $items);
     }
 
     /**
@@ -69,7 +89,6 @@ class SidebarService
                 'url' => $item->url,
                 'href' => $this->resolveHref($item),
                 'children' => $children,
-                'active' => $this->isActive($item, $children),
             ];
         }
 
@@ -86,25 +105,20 @@ class SidebarService
     }
 
     /**
-     * @param  list<array<string, mixed>>  $children
+     * @param  array<string, mixed>  $item
      */
-    private function isActive(SidebarItem $item, array $children): bool
+    private function isActive(array $item): bool
     {
-        foreach ($children as $child) {
-            if ($child['active'] ?? false) {
-                return true;
-            }
-        }
-
-        if ($item->route_name && request()->routeIs($item->route_name, $item->route_name.'.*')) {
+        if (in_array(true, array_column($item['children'], 'active'), true)) {
             return true;
         }
 
-        if ($item->url && request()->is(ltrim($item->url, '/'))) {
+        // "students.index" also covers "students.show", "students.create" and so on.
+        if ($item['route'] && request()->routeIs($item['route'], Str::beforeLast($item['route'], '.index').'.*')) {
             return true;
         }
 
-        return false;
+        return $item['url'] && request()->is(ltrim($item['url'], '/'));
     }
 
     public function bumpCache(): void

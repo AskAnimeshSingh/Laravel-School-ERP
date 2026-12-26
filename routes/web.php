@@ -62,10 +62,6 @@ use App\Http\Controllers\Students\EnquiryController;
 use App\Http\Controllers\Students\StudentController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return redirect()->route('login');
-});
-
 Route::get('/verify/certificate/{token}', CertificateVerifyController::class)->name('certificates.verify');
 Route::get('/manifest.webmanifest', ManifestController::class)->name('manifest');
 Route::get('/sw.js', function () {
@@ -398,3 +394,6 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/health', [HealthMonitorController::class, 'index'])->middleware('permission:health.view')->name('health.index');
     Route::post('/health/bugs', [BugReportController::class, 'store'])->middleware('throttle:10,1')->name('health.bugs.store');
 });
+
+// Public website and its CMS. Loaded last because it ends with a catch-all page route.
+require __DIR__.'/website.php';

@@ -274,3 +274,21 @@ const boot = () => {
 };
 
 document.addEventListener('DOMContentLoaded', boot);
+
+// Close custom dropdowns on an outside click or Escape.
+document.addEventListener('click', (event) => {
+    document.querySelectorAll('[data-dropdown][open]').forEach((dropdown) => {
+        if (!dropdown.contains(event.target)) {
+            dropdown.removeAttribute('open');
+        }
+    });
+});
+
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+        document.querySelectorAll('[data-dropdown][open]').forEach((dropdown) => {
+            dropdown.removeAttribute('open');
+            dropdown.querySelector('summary')?.focus();
+        });
+    }
+});

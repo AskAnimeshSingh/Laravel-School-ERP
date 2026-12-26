@@ -15,6 +15,6 @@ class SessionSwitchController extends Controller
 
         $request->session()->put('academic_session_id', (int) $data['academic_session_id']);
 
-        return back()->with('success', 'Academic session switched.');
+        return back();
     }
 }

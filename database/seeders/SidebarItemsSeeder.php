@@ -27,6 +27,7 @@ class SidebarItemsSeeder extends Seeder
             ['key' => 'imports', 'label_en' => 'Import Center', 'label_hi' => 'आयात केंद्र', 'icon' => 'upload', 'route_name' => 'imports.index', 'permission_key' => 'imports.run', 'sort_order' => 135],
             ['key' => 'activity', 'label_en' => 'Activity Monitor', 'label_hi' => 'गतिविधि मॉनिटर', 'icon' => 'activity', 'route_name' => 'activity.index', 'permission_key' => 'activity.view', 'sort_order' => 140],
             ['key' => 'users', 'label_en' => 'User Permissions', 'label_hi' => 'उपयोगकर्ता अनुमति', 'icon' => 'shield', 'route_name' => 'users.index', 'permission_key' => 'users.manage', 'sort_order' => 150],
+            ['key' => 'website', 'label_en' => 'Website CMS', 'label_hi' => 'वेबसाइट', 'icon' => 'layers', 'route_name' => 'admin.website.index', 'permission_key' => 'website.manage', 'sort_order' => 155],
             ['key' => 'settings', 'label_en' => 'Settings', 'label_hi' => 'सेटिंग्स', 'icon' => 'settings', 'route_name' => 'settings.edit', 'permission_key' => 'settings.identity', 'sort_order' => 160],
             ['key' => 'health', 'label_en' => 'Bug & Health Monitor', 'label_hi' => 'बग और स्वास्थ्य', 'icon' => 'heart', 'route_name' => 'health.index', 'permission_key' => 'health.view', 'sort_order' => 170],
         ];

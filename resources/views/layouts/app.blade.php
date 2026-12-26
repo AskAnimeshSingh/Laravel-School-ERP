@@ -5,11 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="app-base" content="{{ rtrim(url('/'), '/') }}">
-    <meta name="theme-color" content="#0b3d2e">
+    <meta name="theme-color" content="#02351f">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    @include('website.partials.favicon')
     <link rel="manifest" href="{{ route('manifest') }}">
     <title>@yield('title', 'Dashboard') — {{ $schoolName ?? config('app.name') }}</title>
+    @fonts
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body>
@@ -18,19 +20,17 @@
 
     <aside class="erp-sidebar" data-sidebar>
         <div class="flex items-center gap-3 border-b border-white/10 px-3 py-4">
-            @if (! empty($schoolLogo))
-                <img src="{{ $schoolLogo }}" alt="Logo" class="h-10 w-10 rounded-xl object-cover ring-1 ring-white/20">
-            @else
-                <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-sky-600 text-sm font-bold shadow-lg shadow-emerald-900/30">SPS</div>
-            @endif
-            <div class="sidebar-brand-text min-w-0 flex-1">
-                <div class="truncate font-[family-name:var(--font-display)] text-sm leading-tight">{{ $schoolName ?? 'School ERP' }}</div>
-                <div class="text-[11px] uppercase tracking-[0.14em] text-slate-400">School ERP</div>
-            </div>
+            @php $brand = app(\App\Services\Website\WebsiteSettings::class)->all(); @endphp
+            <a href="{{ route('dashboard') }}" class="erp-brand-logo">
+                <img src="{{ asset($brand['logo_header']) }}" alt="{{ $schoolName ?? 'School ERP' }}" width="220" height="78" class="h-auto max-h-16 w-full object-contain">
+            </a>
+            <a href="{{ route('dashboard') }}" class="erp-brand-mark" aria-label="Dashboard">
+                <img src="{{ asset($brand['logo_footer']) }}" alt="" class="h-full w-full object-contain">
+            </a>
             <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm border-white/20 text-slate-200 lg:hidden" data-mobile-sidebar-close aria-label="Close menu">✕</button>
         </div>
 
-        <nav class="flex-1 space-y-1 overflow-y-auto px-2 py-4">
+        <nav class="flex-1 space-y-1 overflow-y-auto px-2 py-4" data-sidebar-nav>
             @foreach (($sidebar ?? []) as $item)
                 <a href="{{ $item['href'] ?? '#' }}"
                    class="sidebar-link {{ ! empty($item['active']) ? 'sidebar-link-active' : '' }}"
@@ -42,6 +42,26 @@
                 </a>
             @endforeach
         </nav>
+        {{-- Inline so the menu is back in place before the page is painted. --}}
+        <script>
+            (() => {
+                const nav = document.querySelector('[data-sidebar-nav]');
+                const active = nav.querySelector('.sidebar-link-active');
+                nav.scrollTop = Number(sessionStorage.getItem('erp.sidebar.scroll') || 0);
+
+                // Arriving from a link elsewhere: still bring the current item into view.
+                if (active && nav.clientHeight) {
+                    const item = active.getBoundingClientRect();
+                    const box = nav.getBoundingClientRect();
+
+                    if (item.top < box.top || item.bottom > box.bottom) {
+                        nav.scrollTop += item.top - box.top - (box.height - item.height) / 2;
+                    }
+                }
+
+                window.addEventListener('pagehide', () => sessionStorage.setItem('erp.sidebar.scroll', nav.scrollTop));
+            })();
+        </script>
 
         <div class="border-t border-white/10 px-3 py-3 text-xs text-slate-400">
             <div class="sidebar-footer-text">WhatsApp Bridge ·
@@ -60,7 +80,9 @@
     <div class="flex min-w-0 flex-1 flex-col">
         <header class="erp-topbar">
             <div class="erp-topbar-row">
-                <button type="button" class="erp-btn-secondary erp-btn-sm shrink-0 lg:hidden" data-mobile-sidebar aria-label="Open menu">Menu</button>
+                <button type="button" class="erp-icon-btn cursor-pointer lg:!hidden" data-mobile-sidebar aria-label="Open menu">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="h-5 w-5"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+                </button>
                 <button type="button" class="erp-btn-secondary erp-btn-sm hidden shrink-0 lg:inline-flex" data-sidebar-toggle title="Collapse sidebar">☰</button>
 
                 <div class="erp-topbar-search">
@@ -70,16 +92,7 @@
 
                 <div class="erp-topbar-extras">
                     @if (($academicSessions ?? collect())->isNotEmpty())
-                        <form method="POST" action="{{ route('session.switch') }}" class="shrink-0">
-                            @csrf
-                            <select name="academic_session_id" class="erp-input max-w-[11rem] py-2" onchange="this.form.submit()">
-                                @foreach ($academicSessions as $session)
-                                    <option value="{{ $session->id }}" @selected(optional($currentAcademicSession)->id === $session->id)>
-                                        {{ $session->name }}{{ $session->is_current ? ' ★' : '' }}
-                                    </option>
-                                @endforeach
-                            </select>
-                        </form>
+                        <x-session-switcher :sessions="$academicSessions" :current="$currentAcademicSession ?? null" class="shrink-0" />
                     @endif
 
                     <div data-live-clock class="hidden text-right text-xs text-slate-600 xl:block">
@@ -90,15 +103,15 @@
                     <span class="hidden rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold tracking-wide text-emerald-700 shadow-sm md:inline">LIVE</span>
                 </div>
 
-                <a href="{{ route('notifications.index') }}" class="relative shrink-0 rounded-full border border-slate-200 bg-white p-2 text-slate-600 shadow-sm" title="Notifications">
-                    🔔
+                <a href="{{ route('notifications.index') }}" class="erp-icon-btn" title="Notifications" aria-label="Notifications">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
                     @if (($unreadNotificationCount ?? 0) > 0)
                         <span class="absolute -right-1 -top-1 rounded-full bg-rose-500 px-1.5 text-[10px] text-white">{{ $unreadNotificationCount > 99 ? '99+' : $unreadNotificationCount }}</span>
                     @endif
                 </a>
 
                 <div class="erp-topbar-user items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-3 shadow-sm">
-                    <div class="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-700 to-sky-700 text-xs font-bold text-white">
+                    <div class="flex h-8 w-8 items-center justify-center rounded-full erp-avatar text-xs font-bold text-white">
                         {{ strtoupper(substr(auth()->user()->name, 0, 1)) }}
                     </div>
                     <div class="leading-tight">
@@ -114,17 +127,9 @@
             </div>
 
             @if (($academicSessions ?? collect())->isNotEmpty())
-                <div class="border-t border-slate-100 px-3 py-2 md:hidden">
-                    <form method="POST" action="{{ route('session.switch') }}">
-                        @csrf
-                        <select name="academic_session_id" class="erp-input py-2 text-sm" onchange="this.form.submit()" aria-label="Academic session">
-                            @foreach ($academicSessions as $session)
-                                <option value="{{ $session->id }}" @selected(optional($currentAcademicSession)->id === $session->id)>
-                                    Session {{ $session->name }}{{ $session->is_current ? ' - current' : '' }}
-                                </option>
-                            @endforeach
-                        </select>
-                    </form>
+                <div class="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-2 md:hidden">
+                    <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">Academic session</span>
+                    <x-session-switcher :sessions="$academicSessions" :current="$currentAcademicSession ?? null" />
                 </div>
             @endif
         </header>

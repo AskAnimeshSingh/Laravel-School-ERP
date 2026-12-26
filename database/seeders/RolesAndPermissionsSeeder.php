@@ -103,6 +103,7 @@ class RolesAndPermissionsSeeder extends Seeder
             ['key' => 'health.view', 'group' => 'system', 'name' => 'View health/bugs'],
             ['key' => 'holidays.view', 'group' => 'calendar', 'name' => 'View holidays'],
             ['key' => 'holidays.manage', 'group' => 'calendar', 'name' => 'Manage holidays'],
+            ['key' => 'website.manage', 'group' => 'website', 'name' => 'Manage public website'],
         ];
 
         foreach ($permissions as $permission) {
@@ -123,12 +124,13 @@ class RolesAndPermissionsSeeder extends Seeder
                 'reports.hr', 'communication.view', 'communication.notice.manage', 'communication.complaint.manage',
                 'certificates.view', 'certificates.issue', 'certificates.cancel', 'reports.academic', 'imports.run', 'approvals.act', 'activity.view', 'holidays.view', 'holidays.manage',
                 'accounts.view', 'accounts.reimburse.request', 'accounts.reimburse.approve', 'accounts.purchase.request',
+                'website.manage',
             ],
             'it' => [
                 'dashboard.view', 'students.view', 'classes.view', 'classes.manage', 'users.manage', 'staff.view',
                 'settings.smtp', 'settings.sidebar', 'settings.dashboard', 'activity.view', 'health.view', 'holidays.view', 'holidays.manage',
                 'communication.view', 'communication.templates', 'communication.dispatch.view', 'communication.dispatch.retry', 'communication.alerts.manage',
-                'reports.academic', 'reports.financial', 'imports.run', 'imports.commit',
+                'reports.academic', 'reports.financial', 'imports.run', 'imports.commit', 'website.manage',
             ],
             'accountant' => [
                 'dashboard.view', 'students.view', 'fees.ledger.view', 'fees.collect', 'fees.structure.prepare',
@@ -140,7 +142,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'dashboard.view', 'students.view', 'students.create', 'students.update', 'students.archive',
                 'admissions.view', 'admissions.create', 'certificates.view', 'certificates.issue', 'certificates.cancel', 'communication.view', 'communication.notice.manage', 'communication.complaint.manage',
                 'classes.view', 'holidays.view', 'holidays.manage', 'fees.waiver.request', 'homework.manage', 'accounts.purchase.request',
-                'staff.view', 'staff.manage', 'staff.leave.request', 'imports.run',
+                'staff.view', 'staff.manage', 'staff.leave.request', 'imports.run', 'website.manage',
             ],
             'teacher' => [
                 'dashboard.view', 'students.view', 'attendance.view', 'attendance.mark', 'attendance.correct.request',

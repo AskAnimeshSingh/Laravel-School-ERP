@@ -34,7 +34,8 @@ class PublicUploadService
 
         File::ensureDirectoryExists($absoluteDir);
 
-        $extension = strtolower($file->getClientOriginalExtension() ?: 'bin');
+        // Derived from the file contents, never from the client's file name.
+        $extension = $file->guessExtension() ?: 'bin';
         $filename = Str::uuid()->toString().'.'.$extension;
         $file->move($absoluteDir, $filename);
 

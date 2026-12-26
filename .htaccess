@@ -20,7 +20,6 @@ DirectoryIndex index.php
     RewriteRule ^uploads/(.*)$ public/uploads/$1 [L]
     RewriteRule ^icons/(.*)$ public/icons/$1 [L]
     RewriteRule ^favicon\.ico$ public/favicon.ico [L]
-    RewriteRule ^robots\.txt$ public/robots.txt [L]
     RewriteRule ^offline\.html$ public/offline.html [L]
 
     # Handle Authorization Header
