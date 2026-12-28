@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AcademicSession;
 use App\Models\Examination;
 use App\Models\ReportCard;
+use App\Services\AccessScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Illuminate\View\View;
@@ -22,6 +23,7 @@ class ReportCardController extends Controller
             ->with('student')
             ->where('examination_id', $exam->id)
             ->where('status', ReportCard::STATUS_PUBLISHED)
+            ->whereHas('student', fn ($q) => app(AccessScope::class)->students($q, $request->user()))
             ->orderBy('student_id')
             ->paginate(30);
 
@@ -33,6 +35,8 @@ class ReportCardController extends Controller
         abort_unless($reportCard->academic_session_id === $this->sessionId($request), 404);
         abort_unless($reportCard->status === ReportCard::STATUS_PUBLISHED, 404);
 
+        abort_unless(app(AccessScope::class)->canSeeStudent($request->user(), (int) $reportCard->student_id), 403);
+
         $reportCard->load(['student', 'examination']);
 
         return view('exams.report-cards.show', compact('reportCard'));
@@ -42,6 +46,7 @@ class ReportCardController extends Controller
     {
         abort_unless($reportCard->academic_session_id === $this->sessionId($request), 404);
         abort_unless($reportCard->pdf_path, 404);
+        abort_unless(app(AccessScope::class)->canSeeStudent($request->user(), (int) $reportCard->student_id), 403);
 
         $absolute = public_path($reportCard->pdf_path);
         abort_unless(File::isFile($absolute), 404);

@@ -3,9 +3,9 @@
 @section('title', 'Approvals')
 
 @section('content')
-    <x-page-hero title="Approvals inbox" subtitle="Fee structure publish · waivers · refunds">
+    <x-page-hero :title="$history ? 'Approval history' : 'Approvals inbox'" subtitle="Fees · refunds · purchases · salary · leave · appointments">
         <x-slot:actions>
-            <a href="{{ route('dashboard') }}" class="erp-btn-secondary erp-btn-sm">Dashboard</a>
+            <a href="{{ route('approvals.index', $history ? [] : ['view' => 'history']) }}" class="erp-btn-secondary erp-btn-sm">{{ $history ? 'Open requests' : 'History' }}</a>
         </x-slot:actions>
     </x-page-hero>
 
@@ -23,7 +23,7 @@
                 </td>
             </tr>
         @empty
-            <tr><td colspan="7" class="px-4 py-10 text-center text-slate-500">No pending approvals.</td></tr>
+            <tr><td colspan="7" class="px-4 py-10 text-center text-slate-500">{{ $history ? 'Nothing has been decided yet.' : 'No pending approvals.' }}</td></tr>
         @endforelse
         <x-slot:footer>{{ $requests->links() }}</x-slot:footer>
     </x-data-table>

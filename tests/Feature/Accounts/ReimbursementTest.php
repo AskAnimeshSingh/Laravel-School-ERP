@@ -87,6 +87,8 @@ class ReimbursementTest extends TestCase
         $service->recommend($approval->fresh(), $principal);
         $service->approve($approval->fresh(), $mgmt);
 
+        // Accounts may only pay a claim that carries its bill.
+        $reimbursement->forceFill(['bill_path' => 'uploads/reimbursements/bill.pdf'])->save();
         $reimbursement = $reimbursement->fresh();
         $this->assertSame(Reimbursement::STATUS_APPROVED, $reimbursement->status);
 

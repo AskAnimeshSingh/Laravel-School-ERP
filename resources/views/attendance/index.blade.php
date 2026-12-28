@@ -7,7 +7,8 @@
         <x-slot:actions>
             <a href="{{ route('attendance.reports') }}" class="erp-btn-secondary erp-btn-sm">Reports</a>
             <a href="{{ route('attendance.corrections.index') }}" class="erp-btn-secondary erp-btn-sm">Corrections</a>
-        </x-slot:actions>
+            <a href="{{ route('attendance.leaves.index') }}" class="erp-btn-secondary erp-btn-sm">Student leave</a>
+            </x-slot:actions>
     </x-page-hero>
 
     <div class="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">

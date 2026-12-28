@@ -9,6 +9,8 @@ use App\Services\Accounts\ExpenseService;
 use App\Services\Accounts\PurchaseRequestService;
 use App\Services\Accounts\ReimbursementService;
 use App\Services\ApprovalEngine;
+use App\Services\Exams\MarksService;
+use App\Services\FeeCollectionService;
 use App\Services\FeeRefundService;
 use App\Services\FeeStructureService;
 use App\Services\FeeWaiverService;
@@ -22,24 +24,63 @@ use RuntimeException;
 
 class ApprovalController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
-        $pendingStatuses = [
+        $history = $request->query('view') === 'history';
+
+        $openStatuses = [
             ApprovalRequest::STATUS_PENDING_APPROVAL,
             ApprovalRequest::STATUS_PENDING_VERIFY,
             ApprovalRequest::STATUS_PENDING_RECOMMEND,
             ApprovalRequest::STATUS_PENDING_SECOND_APPROVAL,
             ApprovalRequest::STATUS_PENDING,
             ApprovalRequest::STATUS_PENDING_EXECUTION,
+            ApprovalRequest::STATUS_RETURNED,
         ];
 
         $requests = ApprovalRequest::query()
             ->with(['creator', 'subject'])
-            ->whereIn('status', $pendingStatuses)
+            ->when($history, fn ($q) => $q->whereNotIn('status', $openStatuses), fn ($q) => $q->whereIn('status', $openStatuses))
             ->latest()
-            ->paginate(30);
+            ->paginate(30)
+            ->withQueryString();
 
-        return view('approvals.index', compact('requests'));
+        return view('approvals.index', compact('requests', 'history'));
+    }
+
+    public function returnForCorrection(Request $request, ApprovalRequest $approvalRequest, ApprovalEngine $engine): RedirectResponse
+    {
+        $note = $request->validate(['note' => ['required', 'string', 'max:500']])['note'];
+
+        return $this->attempt(fn () => $engine->returnForCorrection($approvalRequest, $request->user(), $note), 'Returned for correction.');
+    }
+
+    public function resubmit(Request $request, ApprovalRequest $approvalRequest, ApprovalEngine $engine): RedirectResponse
+    {
+        $note = $request->validate(['note' => ['required', 'string', 'max:500']])['note'];
+
+        return $this->attempt(fn () => $engine->resubmit($approvalRequest, $request->user(), $note), 'Sent again for approval.');
+    }
+
+    public function cancel(Request $request, ApprovalRequest $approvalRequest, ApprovalEngine $engine): RedirectResponse
+    {
+        $note = $request->validate(['note' => ['nullable', 'string', 'max:500']])['note'] ?? null;
+
+        return $this->attempt(fn () => $engine->cancel($approvalRequest, $request->user(), $note), 'Request cancelled.');
+    }
+
+    /**
+     * @param  callable(): mixed  $action
+     */
+    private function attempt(callable $action, string $success): RedirectResponse
+    {
+        try {
+            $action();
+        } catch (RuntimeException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return back()->with('success', $success);
     }
 
     public function show(ApprovalRequest $approvalRequest): View
@@ -80,6 +121,8 @@ class ApprovalController extends Controller
                 $approval->type === ApprovalRequest::TYPE_FEE_STRUCTURE_PUBLISH => $structures->approveAndPublish($approval, $request->user(), $note),
                 in_array($approval->type, [ApprovalRequest::TYPE_FEE_WAIVER, ApprovalRequest::TYPE_SCHOLARSHIP], true) => $waivers->approve($approval, $request->user(), $note),
                 $approval->type === ApprovalRequest::TYPE_REFUND => $refunds->approve($approval, $request->user(), $note),
+                $approval->type === ApprovalRequest::TYPE_PAYMENT_REVERSAL => app(FeeCollectionService::class)->approveReversal($approval, $request->user(), $note),
+                $approval->type === ApprovalRequest::TYPE_RESULT_CORRECTION => app(MarksService::class)->applyCorrection($approval, $request->user(), $note),
                 $approval->type === ApprovalRequest::TYPE_REIMBURSEMENT && $approval->status === ApprovalRequest::STATUS_PENDING_RECOMMEND => $reimbursements->recommend($approval, $request->user(), $note),
                 $approval->type === ApprovalRequest::TYPE_REIMBURSEMENT => $reimbursements->approve($approval, $request->user(), $note),
                 $approval->type === ApprovalRequest::TYPE_PURCHASE && $approval->status === ApprovalRequest::STATUS_PENDING_RECOMMEND => $purchases->recommend($approval, $request->user(), $note),

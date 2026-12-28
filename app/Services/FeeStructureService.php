@@ -75,7 +75,9 @@ class FeeStructureService
 
     public function submitForPublish(FeePlan $plan, User $actor): ApprovalRequest
     {
-        if (! $plan->isDraft() && $plan->status !== FeePlan::STATUS_PENDING_APPROVAL) {
+        $this->assertNoOtherPublishedPlan($plan);
+
+        if (! $plan->isDraft()) {
             throw new RuntimeException('Only draft fee plans can be submitted for publish.');
         }
 
@@ -114,13 +116,35 @@ class FeeStructureService
 
         $planId = (int) ($approval->payload['fee_plan_id'] ?? $approval->subject_id);
 
-        $this->approvals->approve($approval, $actor, $note, false);
-        $this->approvals->execute($approval->fresh(), $actor, $note, function (ApprovalRequest $request) use ($planId): void {
-            $plan = FeePlan::query()->with(['instalments.items', 'items'])->findOrFail($planId);
-            $this->publishPlan($plan);
+        $pending = FeePlan::query()->findOrFail($planId);
+        if ($pending->status !== FeePlan::STATUS_PENDING_APPROVAL) {
+            throw new RuntimeException('This fee plan is no longer awaiting approval.');
+        }
+        $this->assertNoOtherPublishedPlan($pending);
+
+        DB::transaction(function () use ($approval, $actor, $note, $planId): void {
+            $this->approvals->approve($approval, $actor, $note, false);
+            $this->approvals->execute($approval->fresh(), $actor, $note, function () use ($planId): void {
+                $this->publishPlan(FeePlan::query()->with(['instalments.items', 'items'])->findOrFail($planId));
+            });
         });
 
         return FeePlan::query()->with(['instalments.items', 'items'])->findOrFail($planId);
+    }
+
+    /** A second published plan for the same class would bill every student twice. */
+    private function assertNoOtherPublishedPlan(FeePlan $plan): void
+    {
+        $exists = FeePlan::query()
+            ->where('academic_session_id', $plan->academic_session_id)
+            ->where('school_class_id', $plan->school_class_id)
+            ->where('status', FeePlan::STATUS_PUBLISHED)
+            ->whereKeyNot($plan->id)
+            ->exists();
+
+        if ($exists) {
+            throw new RuntimeException('This class already has a published fee plan for the session.');
+        }
     }
 
     public function publishPlan(FeePlan $plan): FeePlan
@@ -141,6 +165,7 @@ class FeeStructureService
             }
 
             $this->auditLogger->log('fees', 'structure.publish', $plan);
+            app(Notifier::class)->guardiansOf($students->pluck('id'), 'Fee schedule published', 'New fee invoices are in the parent portal.', 'fees.invoice');
 
             return $plan->fresh(['items', 'instalments.items']);
         });
@@ -166,6 +191,11 @@ class FeeStructureService
         if (! $account->fee_plan_id) {
             $account->fee_plan_id = $plan->id;
             $account->save();
+        }
+
+        // A student already billed from another plan this session is not billed again.
+        if ((int) $account->fee_plan_id !== (int) $plan->id && $account->invoices()->exists()) {
+            return $account->fresh(['invoices.items']);
         }
 
         $plan->loadMissing(['instalments.items.feeHead', 'items']);
@@ -251,7 +281,7 @@ class FeeStructureService
 
     private function nextInvoiceNo(int $sessionId): string
     {
-        $count = FeeInvoice::query()->where('academic_session_id', $sessionId)->count() + 1;
+        $count = NumberSequence::next('invoice:'.$sessionId, FeeInvoice::query()->where('academic_session_id', $sessionId)->count());
 
         return sprintf('INV/%d/%05d', $sessionId, $count);
     }

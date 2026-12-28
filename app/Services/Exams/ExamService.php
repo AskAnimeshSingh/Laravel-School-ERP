@@ -7,6 +7,7 @@ use App\Models\ExamSubject;
 use App\Models\MarksEntry;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Notifier;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +45,14 @@ class ExamService
     {
         if ($exam->isPublished()) {
             throw new RuntimeException('Cannot add subjects to a published examination.');
+        }
+
+        if ((float) ($data['pass_marks'] ?? 33) > (float) ($data['max_marks'] ?? 100)) {
+            throw new RuntimeException('Pass marks cannot be higher than maximum marks.');
+        }
+
+        if (ExamSubject::query()->where('examination_id', $exam->id)->where('subject_id', $data['subject_id'])->where('school_class_id', $data['school_class_id'])->exists()) {
+            throw new RuntimeException('That subject is already in this examination for the class.');
         }
 
         $subject = ExamSubject::query()->create([
@@ -105,6 +114,18 @@ class ExamService
         }
 
         return DB::transaction(function () use ($exam, $actor): Examination {
+            $pending = MarksEntry::query()
+                ->where('examination_id', $exam->id)
+                ->whereIn('status', [MarksEntry::STATUS_DRAFT, MarksEntry::STATUS_SUBMITTED])
+                ->count();
+            if ($pending > 0) {
+                throw new RuntimeException($pending.' marks are still in draft or waiting for approval.');
+            }
+
+            if (! MarksEntry::query()->where('examination_id', $exam->id)->where('status', MarksEntry::STATUS_APPROVED)->exists()) {
+                throw new RuntimeException('There are no approved marks to publish.');
+            }
+
             $now = Carbon::now();
 
             MarksEntry::query()
@@ -131,6 +152,8 @@ class ExamService
                 'status' => Examination::STATUS_PUBLISHED,
                 'published_at' => $now,
             ]);
+
+            app(Notifier::class)->guardiansOf($studentIds, 'Results published', $exam->name.' report card is in the parent portal.', 'exams.published');
 
             return $exam->fresh();
         });

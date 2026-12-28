@@ -3,7 +3,9 @@
 namespace App\Services\Academic;
 
 use App\Models\Homework;
+use App\Models\Student;
 use App\Models\User;
+use App\Services\Notifier;
 use App\Services\PublicUploadService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -59,6 +61,13 @@ class HomeworkService
             'status' => Homework::STATUS_PUBLISHED,
             'published_at' => now(),
         ]);
+
+        $students = Student::query()->active()
+            ->where('academic_session_id', $homework->academic_session_id)
+            ->where('school_class_id', $homework->school_class_id)
+            ->when($homework->section_id, fn ($q, $id) => $q->where('section_id', $id))
+            ->pluck('id');
+        app(Notifier::class)->guardiansOf($students, 'New homework', $homework->title.' — due '.$homework->due_on?->format('d-m-Y'), 'homework.published');
 
         return $homework->fresh();
     }

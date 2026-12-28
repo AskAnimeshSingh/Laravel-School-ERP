@@ -11,6 +11,7 @@
         </div>
     @endif
 
+    @if (auth()->user()->isManagement())
     <form method="POST" action="{{ route('staff.salary.structure.update', $staff) }}" class="erp-card mb-4 max-w-xl space-y-3 p-6">
         @csrf
         <h2 class="font-semibold">Set structure</h2>
@@ -22,6 +23,7 @@
         @endforeach
         <button class="erp-btn-primary erp-btn-sm">Save</button>
     </form>
+    @endif
 
     <form method="POST" action="{{ route('staff.salary.revision.request', $staff) }}" class="erp-card max-w-xl space-y-3 p-6">
         @csrf

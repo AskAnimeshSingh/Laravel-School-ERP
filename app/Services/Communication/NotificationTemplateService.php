@@ -48,7 +48,7 @@ class NotificationTemplateService
                 foreach ($locales as $locale => $content) {
                     $key = Str::slug("{$eventKey}.{$channel}.{$locale}", '.');
 
-                    NotificationTemplate::query()->updateOrCreate(
+                    NotificationTemplate::query()->firstOrCreate(
                         ['key' => $key],
                         [
                             'event_key' => $eventKey,

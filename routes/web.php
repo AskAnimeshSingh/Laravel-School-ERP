@@ -5,12 +5,14 @@ use App\Http\Controllers\Academic\ClassController;
 use App\Http\Controllers\Academic\HomeworkController;
 use App\Http\Controllers\Academic\SectionController;
 use App\Http\Controllers\Academic\SubjectController;
+use App\Http\Controllers\Academic\TeacherAllocationController;
 use App\Http\Controllers\Academic\TimetableController;
 use App\Http\Controllers\Accounts\AccountsDashboardController;
 use App\Http\Controllers\Accounts\ExpenseController;
 use App\Http\Controllers\Accounts\PurchaseRequestController;
 use App\Http\Controllers\Accounts\RefundController;
 use App\Http\Controllers\Accounts\ReimbursementController;
+use App\Http\Controllers\Accounts\VendorController;
 use App\Http\Controllers\Activity\ActivityMonitorController;
 use App\Http\Controllers\Api\DashboardWidgetController;
 use App\Http\Controllers\Api\GlobalSearchController;
@@ -18,7 +20,9 @@ use App\Http\Controllers\Approvals\ApprovalController;
 use App\Http\Controllers\Attendance\AttendanceController;
 use App\Http\Controllers\Attendance\AttendanceCorrectionController;
 use App\Http\Controllers\Attendance\AttendanceReportController;
+use App\Http\Controllers\Attendance\StudentLeaveController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Certificates\CertificateController;
 use App\Http\Controllers\Certificates\CertificateVerifyController;
 use App\Http\Controllers\Communication\AlertRuleController;
@@ -45,6 +49,9 @@ use App\Http\Controllers\Health\BugReportController;
 use App\Http\Controllers\Health\HealthMonitorController;
 use App\Http\Controllers\Holidays\HolidayController;
 use App\Http\Controllers\Imports\ImportCenterController;
+use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\Portal\PortalController;
+use App\Http\Controllers\PrivateFileController;
 use App\Http\Controllers\Pwa\ManifestController;
 use App\Http\Controllers\Reports\AnalyticsController;
 use App\Http\Controllers\Reports\ReportExportController;
@@ -60,6 +67,8 @@ use App\Http\Controllers\Staff\StaffProfileController;
 use App\Http\Controllers\Students\AdmissionController;
 use App\Http\Controllers\Students\EnquiryController;
 use App\Http\Controllers\Students\StudentController;
+use App\Http\Controllers\Users\RoleController;
+use App\Http\Controllers\Users\UserController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/verify/certificate/{token}', CertificateVerifyController::class)->name('certificates.verify');
@@ -75,6 +84,23 @@ Route::middleware('guest')->group(function (): void {
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
+    Route::prefix('portal')->name('portal.')->group(function (): void {
+        Route::get('/', [PortalController::class, 'home'])->name('home');
+        Route::get('/attendance', [PortalController::class, 'attendance'])->name('attendance');
+        Route::get('/fees', [PortalController::class, 'fees'])->name('fees');
+        Route::get('/receipts/{payment}', [PortalController::class, 'receipt'])->name('receipt');
+        Route::get('/results', [PortalController::class, 'results'])->name('results');
+        Route::get('/homework', [PortalController::class, 'homework'])->name('homework');
+        Route::get('/timetable', [PortalController::class, 'timetable'])->name('timetable');
+        Route::get('/requests', [PortalController::class, 'requests'])->name('requests');
+        Route::post('/leave', [PortalController::class, 'storeLeave'])->middleware('throttle:20,1')->name('leave.store');
+        Route::post('/corrections', [PortalController::class, 'storeCorrection'])->middleware('throttle:20,1')->name('corrections.store');
+    });
+
+    Route::post('/locale', LocaleController::class)->name('locale.switch');
+    Route::get('/password', [PasswordController::class, 'edit'])->name('password.edit');
+    Route::put('/password', [PasswordController::class, 'update'])->middleware('throttle:10,1')->name('password.update');
+    Route::get('/uploads/{path}', [PrivateFileController::class, 'show'])->where('path', '.*')->name('files.show');
 
     Route::get('/dashboard', DashboardController::class)
         ->middleware('permission:dashboard.view')
@@ -97,7 +123,12 @@ Route::middleware('auth')->group(function (): void {
         Route::get('/sessions', [AcademicSessionController::class, 'index'])->name('academic.sessions.index');
         Route::post('/sessions', [AcademicSessionController::class, 'store'])->middleware('permission:classes.manage')->name('academic.sessions.store');
         Route::post('/sessions/{session}/current', [AcademicSessionController::class, 'makeCurrent'])->middleware('permission:classes.manage')->name('academic.sessions.current');
+        Route::post('/sessions/{session}/close', [AcademicSessionController::class, 'close'])->middleware('permission:classes.manage')->name('academic.sessions.close');
+        Route::post('/sessions/{session}/reopen', [AcademicSessionController::class, 'reopen'])->middleware('permission:classes.manage')->name('academic.sessions.reopen');
 
+        Route::get('/classes/allocations', [TeacherAllocationController::class, 'index'])->middleware('permission:classes.view')->name('classes.allocations.index');
+        Route::post('/classes/allocations', [TeacherAllocationController::class, 'store'])->middleware('permission:classes.manage')->name('classes.allocations.store');
+        Route::delete('/classes/allocations/{allocation}', [TeacherAllocationController::class, 'destroy'])->middleware('permission:classes.manage')->name('classes.allocations.destroy');
         Route::get('/classes', [ClassController::class, 'index'])->name('classes.index');
         Route::post('/classes', [ClassController::class, 'store'])->middleware('permission:classes.manage')->name('classes.store');
         Route::put('/classes/{schoolClass}', [ClassController::class, 'update'])->middleware('permission:classes.manage')->name('classes.update');
@@ -117,6 +148,9 @@ Route::middleware('auth')->group(function (): void {
         Route::put('/students/{student}', [StudentController::class, 'update'])->middleware('permission:students.update')->name('students.update');
         Route::post('/students/{student}/archive', [StudentController::class, 'archive'])->middleware('permission:students.archive')->name('students.archive');
         Route::post('/students/{student}/documents', [StudentController::class, 'uploadDocument'])->middleware('permission:students.update')->name('students.documents.store');
+        Route::post('/students/{student}/guardians/{guardian}/login', [StudentController::class, 'guardianLogin'])->middleware('permission:students.update')->name('students.guardians.login');
+        Route::get('/students-corrections', [StudentController::class, 'corrections'])->middleware('permission:students.update|admissions.approve')->name('students.corrections.index');
+        Route::post('/students/{student}/corrections/{correction}/reject', [StudentController::class, 'rejectCorrection'])->middleware('permission:admissions.approve')->name('students.corrections.reject');
         Route::post('/students/{student}/corrections', [StudentController::class, 'requestCorrection'])->middleware('permission:students.update')->name('students.corrections.store');
         Route::post('/students/{student}/corrections/{correction}/approve', [StudentController::class, 'approveCorrection'])->middleware('permission:admissions.approve')->name('students.corrections.approve');
         Route::post('/students/{student}/promote', [StudentController::class, 'promote'])->middleware('permission:students.update')->name('students.promote');
@@ -143,6 +177,8 @@ Route::middleware('auth')->group(function (): void {
         Route::get('/', [AttendanceController::class, 'index'])->name('attendance.index');
         Route::get('/mark', [AttendanceController::class, 'markForm'])->middleware('permission:attendance.mark')->name('attendance.mark');
         Route::post('/mark', [AttendanceController::class, 'store'])->middleware('permission:attendance.mark')->name('attendance.store');
+        Route::get('/attendance/student-leave', [StudentLeaveController::class, 'index'])->middleware('permission:attendance.view')->name('attendance.leaves.index');
+        Route::post('/attendance/student-leave/{leave}', [StudentLeaveController::class, 'decide'])->middleware('permission:attendance.mark')->name('attendance.leaves.decide');
         Route::get('/reports', [AttendanceReportController::class, 'index'])->name('attendance.reports');
         Route::get('/corrections', [AttendanceCorrectionController::class, 'index'])->name('attendance.corrections.index');
         Route::post('/corrections/{attendance}', [AttendanceCorrectionController::class, 'store'])->middleware('permission:attendance.correct.request|attendance.mark')->name('attendance.corrections.store');
@@ -173,6 +209,8 @@ Route::middleware('auth')->group(function (): void {
         Route::get('/collect', [FeeCollectController::class, 'create'])->middleware('permission:fees.collect')->name('collect.create');
         Route::post('/collect', [FeeCollectController::class, 'store'])->middleware('permission:fees.collect')->name('collect.store');
         Route::post('/payments/{payment}/reverse', [FeeCollectController::class, 'reverse'])->middleware('permission:fees.collect')->name('payments.reverse');
+        Route::get('/payments/{payment}/receipt', [FeeCollectController::class, 'receipt'])->middleware('permission:fees.collect|fees.ledger.view')->name('payments.receipt');
+        Route::post('/waivers/{adjustment}/cancel', [FeeWaiverController::class, 'cancel'])->middleware('permission:fees.waiver.approve')->name('waivers.cancel');
 
         Route::get('/ledger/students/{student}', [FeeLedgerController::class, 'show'])->name('ledger.show');
 
@@ -198,10 +236,13 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/{approvalRequest}/approve', [ApprovalController::class, 'approve'])->name('approve');
         Route::post('/{approvalRequest}/execute', [ApprovalController::class, 'execute'])->name('execute');
         Route::post('/{approvalRequest}/reject', [ApprovalController::class, 'reject'])->name('reject');
+        Route::post('/{approvalRequest}/return', [ApprovalController::class, 'returnForCorrection'])->name('return');
+        Route::post('/{approvalRequest}/resubmit', [ApprovalController::class, 'resubmit'])->name('resubmit');
+        Route::post('/{approvalRequest}/cancel', [ApprovalController::class, 'cancel'])->name('cancel');
     });
 
-    Route::middleware('permission:accounts.view|fees.refund.request|fees.collect')->prefix('accounts')->name('accounts.')->group(function (): void {
-        Route::get('/', [AccountsDashboardController::class, 'index'])->name('index');
+    Route::middleware('permission:accounts.view|fees.refund.request|fees.collect|accounts.reimburse.request|accounts.reimburse.approve|accounts.purchase.request|accounts.expense.manage')->prefix('accounts')->name('accounts.')->group(function (): void {
+        Route::get('/', [AccountsDashboardController::class, 'index'])->middleware('permission:accounts.view')->name('index');
 
         Route::middleware('permission:fees.refund.request|fees.collect')->group(function (): void {
             Route::get('/refunds', [RefundController::class, 'index'])->name('refunds.index');
@@ -224,7 +265,14 @@ Route::middleware('auth')->group(function (): void {
             Route::post('/purchases', [PurchaseRequestController::class, 'store'])->middleware('permission:accounts.purchase.request')->name('purchases.store');
             Route::get('/purchases/{purchaseRequest}', [PurchaseRequestController::class, 'show'])->name('purchases.show');
             Route::post('/purchases/{purchaseRequest}/submit', [PurchaseRequestController::class, 'submit'])->middleware('permission:accounts.purchase.request')->name('purchases.submit');
+            Route::post('/purchases/{purchaseRequest}/receive', [PurchaseRequestController::class, 'receive'])->middleware('permission:accounts.purchase.request|accounts.expense.manage')->name('purchases.receive');
             Route::post('/purchases/{purchaseRequest}/execute', [PurchaseRequestController::class, 'execute'])->middleware('permission:accounts.expense.manage')->name('purchases.execute');
+        });
+
+        Route::middleware('permission:accounts.purchase.request|accounts.expense.manage')->group(function (): void {
+            Route::get('/vendors', [VendorController::class, 'index'])->name('vendors.index');
+            Route::post('/vendors', [VendorController::class, 'store'])->name('vendors.store');
+            Route::put('/vendors/{vendor}', [VendorController::class, 'update'])->name('vendors.update');
         });
 
         Route::middleware('permission:accounts.expense.manage')->group(function (): void {
@@ -243,7 +291,8 @@ Route::middleware('auth')->group(function (): void {
         Route::get('/marks/subjects/{examSubject}', [MarksController::class, 'edit'])->middleware('permission:exams.marks')->name('marks.edit');
         Route::post('/marks/subjects/{examSubject}', [MarksController::class, 'store'])->middleware('permission:exams.marks')->name('marks.store');
         Route::post('/marks/subjects/{examSubject}/submit', [MarksController::class, 'submit'])->middleware('permission:exams.marks')->name('marks.submit');
-        Route::post('/marks/subjects/{examSubject}/approve', [MarksController::class, 'approve'])->middleware('permission:exams.marks')->name('marks.approve');
+        Route::post('/marks/subjects/{examSubject}/approve', [MarksController::class, 'approve'])->middleware('permission:exams.publish')->name('marks.approve');
+        Route::post('/marks/entries/{entry}/correction', [MarksController::class, 'correct'])->middleware('permission:exams.marks|exams.publish')->name('marks.correct');
 
         Route::get('/report-cards/{reportCard}', [ReportCardController::class, 'show'])->name('report-cards.show');
         Route::get('/report-cards/{reportCard}/download', [ReportCardController::class, 'download'])->name('report-cards.download');
@@ -284,6 +333,7 @@ Route::middleware('auth')->group(function (): void {
             Route::post('/profiles/{staff}/recommend', [StaffProfileController::class, 'recommend'])->middleware('permission:staff.appoint.verify')->name('profiles.recommend');
             Route::post('/profiles/{staff}/approve', [StaffProfileController::class, 'approve'])->middleware('permission:staff.appoint.approve')->name('profiles.approve');
             Route::post('/profiles/{staff}/archive', [StaffProfileController::class, 'archive'])->middleware('permission:staff.manage')->name('profiles.archive');
+            Route::post('/profiles/{staff}/login', [StaffProfileController::class, 'createLogin'])->middleware('permission:users.manage')->name('profiles.login');
             Route::post('/profiles/{staff}/documents', [StaffProfileController::class, 'storeDocument'])->middleware('permission:staff.manage')->name('profiles.documents.store');
         });
 
@@ -390,7 +440,17 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/{batch}/commit', [ImportCenterController::class, 'commit'])->middleware(['permission:imports.commit', 'throttle:20,1'])->name('commit');
     });
     Route::get('/activity', [ActivityMonitorController::class, 'index'])->middleware('permission:activity.view')->name('activity.index');
-    Route::view('/modules/users', 'modules.placeholder', ['title' => 'Users & Permissions'])->middleware('permission:users.manage')->name('users.index');
+    Route::middleware('permission:users.manage')->prefix('users')->name('users.')->group(function (): void {
+        Route::get('/', [UserController::class, 'index'])->name('index');
+        Route::get('/create', [UserController::class, 'create'])->name('create');
+        Route::post('/', [UserController::class, 'store'])->name('store');
+        Route::get('/roles', [RoleController::class, 'index'])->middleware('permission:permissions.manage')->name('roles');
+        Route::put('/roles/{role}', [RoleController::class, 'update'])->middleware('permission:permissions.manage')->name('roles.update');
+        Route::get('/{user}/edit', [UserController::class, 'edit'])->name('edit');
+        Route::put('/{user}', [UserController::class, 'update'])->name('update');
+        Route::post('/{user}/permissions', [UserController::class, 'permissions'])->middleware('permission:permissions.manage')->name('permissions');
+        Route::post('/{user}/{action}', [UserController::class, 'action'])->whereIn('action', ['reset', 'activate', 'deactivate', 'lock', 'unlock', 'signout'])->name('action');
+    });
     Route::get('/health', [HealthMonitorController::class, 'index'])->middleware('permission:health.view')->name('health.index');
     Route::post('/health/bugs', [BugReportController::class, 'store'])->middleware('throttle:10,1')->name('health.bugs.store');
 });

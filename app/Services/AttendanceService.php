@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AcademicSession;
 use App\Models\AttendanceCorrection;
 use App\Models\Section;
 use App\Models\Student;
@@ -75,6 +76,21 @@ class AttendanceService
             throw new \RuntimeException('You cannot mark attendance for this section.');
         }
 
+        if ($date->copy()->startOfDay()->isAfter(now('Asia/Kolkata'))) {
+            throw new \RuntimeException('Attendance cannot be marked for a future date.');
+        }
+
+        if (AcademicSession::isClosed($section->academic_session_id)) {
+            throw new \RuntimeException('That academic session is closed.');
+        }
+
+        $sectionStudents = Student::query()->where('section_id', $section->id)->pluck('id')->flip();
+        foreach ($rows as $row) {
+            if (! $sectionStudents->has((int) $row['student_id'])) {
+                throw new \RuntimeException('Every student must belong to the selected section.');
+            }
+        }
+
         $windowHours = $this->editWindowHours();
 
         return DB::transaction(function () use ($section, $date, $rows, $actor, $lockNow, $windowHours): Collection {
@@ -102,12 +118,13 @@ class AttendanceService
                     'section_id' => $section->id,
                     'status' => $row['status'],
                     'marked_by' => $actor->id,
-                    'submitted_at' => now(),
+                    'submitted_at' => $existing?->submitted_at ?? now(),
                     'locked_at' => $lockNow ? now() : null,
                 ];
 
+                $old = $existing?->status;
+
                 if ($existing) {
-                    $old = $existing->status;
                     $existing->update($payload);
                     $attendance = $existing->fresh();
                     $this->auditLogger->log('attendance', 'update', $attendance, ['status' => $old], ['status' => $attendance->status]);
@@ -120,7 +137,7 @@ class AttendanceService
                     $this->auditLogger->log('attendance', 'create', $attendance, null, ['status' => $attendance->status]);
                 }
 
-                if ($attendance->status === StudentAttendance::ABSENT) {
+                if ($attendance->status === StudentAttendance::ABSENT && ($old ?? null) !== StudentAttendance::ABSENT) {
                     $absentStudents->push($student->load('guardians.user'));
                 }
 
@@ -137,6 +154,19 @@ class AttendanceService
 
     public function requestCorrection(StudentAttendance $attendance, string $newStatus, string $reason, User $actor): AttendanceCorrection
     {
+        $section = $attendance->section;
+        if (! $section || ! $this->canMarkSection($actor, $section)) {
+            throw new \RuntimeException('You can only request corrections for your own sections.');
+        }
+
+        if ($attendance->status === $newStatus) {
+            throw new \RuntimeException('The new status is the same as the current one.');
+        }
+
+        if (AttendanceCorrection::query()->where('student_attendance_id', $attendance->id)->where('status', AttendanceCorrection::PENDING)->exists()) {
+            throw new \RuntimeException('A correction for this entry is already waiting for review.');
+        }
+
         $correction = AttendanceCorrection::query()->create([
             'student_attendance_id' => $attendance->id,
             'old_status' => $attendance->status,
@@ -153,6 +183,14 @@ class AttendanceService
 
     public function reviewCorrection(AttendanceCorrection $correction, bool $approve, User $reviewer, ?string $notes = null): AttendanceCorrection
     {
+        if ($correction->status !== AttendanceCorrection::PENDING) {
+            throw new \RuntimeException('This correction has already been decided.');
+        }
+
+        if ((int) $correction->requested_by === (int) $reviewer->id && ! $reviewer->isManagement()) {
+            throw new \RuntimeException('You cannot review your own correction request.');
+        }
+
         return DB::transaction(function () use ($correction, $approve, $reviewer, $notes): AttendanceCorrection {
             $correction->update([
                 'status' => $approve ? AttendanceCorrection::APPROVED : AttendanceCorrection::REJECTED,

@@ -48,7 +48,7 @@ class AlertRuleService
         ];
 
         foreach ($defaults as $rule) {
-            AlertRule::query()->updateOrCreate(
+            AlertRule::query()->firstOrCreate(
                 ['key' => $rule['key']],
                 $rule + ['is_active' => true],
             );

@@ -6,6 +6,7 @@
     <x-page-hero title="Class & Subject Studio" subtitle="Shape Nursery–8 structure, sections and subjects for the live session">
         <x-slot:actions>
             <a href="{{ route('academic.sessions.index') }}" class="erp-btn-secondary erp-btn-sm">Sessions</a>
+            <a href="{{ route('classes.allocations.index') }}" class="erp-btn-secondary erp-btn-sm">Teacher allocation</a>
             <a href="{{ route('students.index') }}" class="erp-btn-accent erp-btn-sm">Students</a>
         </x-slot:actions>
     </x-page-hero>

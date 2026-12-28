@@ -101,6 +101,19 @@ class FeeWaiverController extends Controller
         return $this->act($request, $approvalRequest, fn () => $waivers->reject($approvalRequest, $request->user(), $this->note($request)), 'Waiver rejected.');
     }
 
+    public function cancel(Request $request, FeeAdjustment $adjustment, FeeWaiverService $waivers): RedirectResponse
+    {
+        $reason = $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
+
+        try {
+            $waivers->cancel($adjustment, $request->user(), $reason);
+        } catch (RuntimeException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return back()->with('success', 'Concession cancelled. The dues are back on the ledger.');
+    }
+
     private function note(Request $request): ?string
     {
         return $request->validate(['note' => ['nullable', 'string', 'max:500']])['note'] ?? null;

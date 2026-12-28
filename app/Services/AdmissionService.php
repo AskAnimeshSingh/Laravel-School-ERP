@@ -205,13 +205,20 @@ class AdmissionService
         $roleId = Role::query()->where('code', 'parent')->value('id');
         $email = $guardian->email ?: $this->syntheticParentEmail($guardian);
 
+        $existing = User::query()->with('role')->where('email', $email)->first();
+        if ($existing && $existing->role && ! $existing->hasRole('parent')) {
+            $email = $this->syntheticParentEmail($guardian);
+        }
+
         $user = User::query()->firstOrCreate(
             ['email' => $email],
             [
                 'name' => $guardian->name,
                 'phone' => $guardian->mobile,
                 'role_id' => $roleId,
-                'password' => Hash::make('password'),
+                // Unusable until the office issues a temporary password from User management.
+                'password' => Hash::make(Str::random(40)),
+                'must_change_password' => true,
                 'is_active' => true,
                 'locale' => 'en',
                 'email_verified_at' => now(),

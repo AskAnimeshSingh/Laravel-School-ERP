@@ -9,7 +9,9 @@ use App\Models\SchoolClass;
 use App\Models\Section;
 use App\Models\Subject;
 use App\Services\Academic\HomeworkService;
+use App\Services\AccessScope;
 use App\Services\AuditLogger;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -42,7 +44,7 @@ class HomeworkController extends Controller
         return view('academic.homework.create', [
             'sessionId' => $sessionId,
             'classes' => SchoolClass::query()->where('is_active', true)->orderBy('sort_order')->get(),
-            'sections' => Section::query()->where('academic_session_id', $sessionId)->orderBy('name')->get(),
+            'sections' => $this->sectionsFor($request, $sessionId),
             'subjects' => Subject::query()->where('is_active', true)->orderBy('name')->get(),
         ]);
     }
@@ -56,10 +58,12 @@ class HomeworkController extends Controller
             'title' => ['required', 'string', 'max:160'],
             'description' => ['nullable', 'string'],
             'due_on' => ['required', 'date'],
-            'attachments.*' => ['nullable', 'file', 'max:5120'],
+            'attachments.*' => ['nullable', 'file', 'max:5120', 'mimes:jpg,jpeg,png,webp,pdf'],
         ]);
 
         $data['academic_session_id'] = $this->sessionId($request);
+        $this->authorizeTarget($request, (int) $data['school_class_id'], $data['section_id'] ?? null);
+
         $files = $request->file('attachments', []) ?? [];
 
         $homework->create($data, $request->user(), is_array($files) ? $files : []);
@@ -71,6 +75,7 @@ class HomeworkController extends Controller
     {
         abort_unless($homework->academic_session_id === $this->sessionId($request), 404);
         abort_unless($homework->status === Homework::STATUS_DRAFT, 403);
+        $this->authorizeTarget($request, (int) $homework->school_class_id, $homework->section_id);
 
         $sessionId = $this->sessionId($request);
 
@@ -78,7 +83,7 @@ class HomeworkController extends Controller
             'homework' => $homework,
             'sessionId' => $sessionId,
             'classes' => SchoolClass::query()->where('is_active', true)->orderBy('sort_order')->get(),
-            'sections' => Section::query()->where('academic_session_id', $sessionId)->orderBy('name')->get(),
+            'sections' => $this->sectionsFor($request, $sessionId),
             'subjects' => Subject::query()->where('is_active', true)->orderBy('name')->get(),
         ]);
     }
@@ -97,6 +102,9 @@ class HomeworkController extends Controller
             'due_on' => ['required', 'date'],
         ]);
 
+        $this->authorizeTarget($request, (int) $homework->school_class_id, $homework->section_id);
+        $this->authorizeTarget($request, (int) $data['school_class_id'], $data['section_id'] ?? null);
+
         $old = $homework->only(array_keys($data));
         $homework->update($data);
 
@@ -109,6 +117,8 @@ class HomeworkController extends Controller
     {
         abort_unless($homework->academic_session_id === $this->sessionId($request), 404);
 
+        $this->authorizeTarget($request, (int) $homework->school_class_id, $homework->section_id);
+
         try {
             $homeworkService->publish($homework);
         } catch (RuntimeException $exception) {
@@ -116,6 +126,35 @@ class HomeworkController extends Controller
         }
 
         return back()->with('success', 'Homework published.');
+    }
+
+    /** A teacher is offered only their allocated sections. */
+    private function sectionsFor(Request $request, int $sessionId): Collection
+    {
+        $scope = app(AccessScope::class);
+
+        return Section::query()
+            ->with('schoolClass')
+            ->where('academic_session_id', $sessionId)
+            ->when(! $scope->seesWholeSchool($request->user()), fn ($q) => $q->whereIn('id', $scope->sectionIds($request->user())))
+            ->orderBy('school_class_id')
+            ->orderBy('name')
+            ->get();
+    }
+
+    /** A teacher may only set work for a section allocated to them. */
+    private function authorizeTarget(Request $request, int $classId, mixed $sectionId): void
+    {
+        $scope = app(AccessScope::class);
+
+        if (! $sectionId) {
+            abort_unless($scope->seesWholeSchool($request->user()), 403, 'Choose one of your sections.');
+
+            return;
+        }
+
+        abort_unless(Section::query()->whereKey($sectionId)->where('school_class_id', $classId)->exists(), 422, 'That section does not belong to the class.');
+        abort_unless($scope->seesWholeSchool($request->user()) || in_array((int) $sectionId, $scope->sectionIds($request->user()), true), 403);
     }
 
     private function sessionId(Request $request): int

@@ -61,7 +61,8 @@ class TimetableController extends Controller
             'day_of_week' => ['required', 'integer', 'min:1', 'max:7'],
             'period_number' => ['required', 'integer', 'min:1', 'max:12'],
             'starts_at' => ['nullable', 'date_format:H:i'],
-            'ends_at' => ['nullable', 'date_format:H:i'],
+            'ends_at' => ['nullable', 'date_format:H:i', 'after:starts_at'],
+            'replace' => ['sometimes', 'boolean'],
         ]);
 
         $data['academic_session_id'] = $this->sessionId($request);

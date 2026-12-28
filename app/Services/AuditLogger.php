@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AuditLog;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -26,7 +27,7 @@ class AuditLogger
 
         return AuditLog::query()->create([
             'event_uuid' => (string) Str::uuid(),
-            'user_id' => $user?->id,
+            'user_id' => $user?->id ?? ($auditable instanceof User ? $auditable->id : null),
             'user_role' => $user?->role?->code,
             'action' => $action,
             'module' => $module,
@@ -34,9 +35,9 @@ class AuditLogger
             'auditable_id' => $auditable?->getKey(),
             'old_values' => $old,
             'new_values' => $new,
-            'reason' => $reason,
+            'reason' => $reason === null ? null : Str::limit($reason, 250, ''),
             'ip_address' => request()?->ip(),
-            'user_agent' => request()?->userAgent(),
+            'user_agent' => Str::limit((string) request()?->userAgent(), 250, ''),
             'approval_reference' => $approvalReference,
             'created_at' => now(),
         ]);

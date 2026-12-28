@@ -36,6 +36,14 @@ class ExpenseService
             if ($purchase->status !== PurchaseRequest::STATUS_EXECUTED) {
                 throw new RuntimeException('Expense can only be linked to executed purchases.');
             }
+            if (! $purchase->received_at) {
+                throw new RuntimeException('Record the goods as received before paying for them.');
+            }
+
+            $billed = (float) Expense::query()->where('purchase_request_id', $purchase->id)->where('status', '!=', Expense::STATUS_REJECTED)->sum('amount');
+            if ($billed + $amount > (float) $purchase->estimated_amount + 0.009) {
+                throw new RuntimeException('This would pay more than the approved purchase amount.');
+            }
         }
 
         $threshold = (float) $this->settings->get('finance', 'dual_approval_threshold', 10000);

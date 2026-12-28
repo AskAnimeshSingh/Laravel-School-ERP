@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicSession;
 use App\Models\ApprovalRequest;
+use App\Models\DashboardWidget;
 use App\Models\Enquiry;
 use App\Models\Refund;
 use App\Models\Reimbursement;
@@ -24,10 +25,13 @@ class DashboardWidgetController extends Controller
     public function show(Request $request, string $key): JsonResponse
     {
         $user = $request->user();
-        $cacheKey = "widget:{$key}:role:".($user->role?->code ?? 'none');
+
+        $widget = DashboardWidget::query()->where('key', $key)->where('is_active', true)->first();
+        abort_unless($widget && $widget->isVisibleTo($user), 403);
 
         $sessionId = (int) ($request->session()->get('academic_session_id')
             ?? AcademicSession::query()->current()->value('id'));
+        $cacheKey = "widget:{$key}:{$sessionId}";
 
         $payload = Cache::remember($cacheKey, now()->addSeconds(60), function () use ($key, $sessionId): array {
             $attendanceSummary = app(AttendanceService::class)->todaySummary();

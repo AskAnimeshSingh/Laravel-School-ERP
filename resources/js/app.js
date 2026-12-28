@@ -172,9 +172,21 @@ const boot = () => {
                     headers: { Accept: 'application/json' },
                 });
                 const json = await response.json();
-                searchResults.innerHTML = (json.results || [])
-                    .map((item) => `<a class="block px-3 py-2 text-sm hover:bg-slate-50" href="${item.href}">${item.title}</a>`)
-                    .join('') || '<div class="px-3 py-2 text-sm text-slate-500">No matches</div>';
+                // Names come from user input, so they are set as text, never as HTML.
+                const rows = (json.results || []).map((item) => {
+                    const link = document.createElement('a');
+                    link.className = 'block px-3 py-2 text-sm hover:bg-slate-50';
+                    link.href = item.href;
+                    link.textContent = item.title;
+                    return link;
+                });
+                if (!rows.length) {
+                    const empty = document.createElement('div');
+                    empty.className = 'px-3 py-2 text-sm text-slate-500';
+                    empty.textContent = 'No matches';
+                    rows.push(empty);
+                }
+                searchResults.replaceChildren(...rows);
                 searchResults.classList.remove('hidden');
             }, 200);
         });

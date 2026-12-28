@@ -8,10 +8,9 @@ use App\Models\Student;
 use App\Services\Certificates\CertificateService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\File;
 use Illuminate\View\View;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class CertificateController extends Controller
 {
@@ -86,7 +85,7 @@ class CertificateController extends Controller
         ]);
     }
 
-    public function download(Request $request, Certificate $certificate): StreamedResponse|Response
+    public function download(Request $request, Certificate $certificate): BinaryFileResponse
     {
         abort_unless($this->canDownloadCertificate($request, $certificate), 403);
 

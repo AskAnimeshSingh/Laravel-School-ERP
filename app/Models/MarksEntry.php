@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'entered_by',
     'approved_by',
     'published_at',
+    'correction_reason',
 ])]
 class MarksEntry extends Model
 {

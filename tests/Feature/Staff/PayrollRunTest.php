@@ -46,7 +46,7 @@ class PayrollRunTest extends TestCase
             'gross' => 25000,
             'net' => 24500,
             'status' => SalaryStructure::STATUS_ACTIVE,
-            'effective_from' => now()->toDateString(),
+            'effective_from' => '2026-04-01',
             'created_by' => $accountant->id,
         ]);
 

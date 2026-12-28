@@ -78,7 +78,7 @@ class PublishedMarksLockTest extends TestCase
         $marks->updatePublishedMarks($entry, ['marks_obtained' => 95], $teacher);
     }
 
-    public function test_request_correction_creates_new_draft_version(): void
+    public function test_correction_needs_management_and_keeps_the_old_version(): void
     {
         $sessionId = (int) AcademicSession::query()->current()->value('id');
         $classId = (int) SchoolClass::query()->where('code', 'C1')->value('id');
@@ -116,9 +116,15 @@ class PublishedMarksLockTest extends TestCase
 
         $published = MarksEntry::query()->where('student_id', $student->id)->where('version', 1)->firstOrFail();
 
-        $draft = $marks->requestCorrection($published, $principal);
+        $approval = $marks->requestCorrection($published, ['marks_obtained' => 45], 'Totalling mistake', $principal);
 
-        $this->assertSame(2, $draft->version);
-        $this->assertSame(MarksEntry::STATUS_DRAFT, $draft->status);
+        // Nothing changes until management approves.
+        $this->assertSame(1, MarksEntry::query()->where('student_id', $student->id)->count());
+
+        $corrected = $marks->applyCorrection($approval, User::factory()->role('management_1')->create());
+
+        $this->assertSame(2, $corrected->version);
+        $this->assertSame('45.00', $corrected->marks_obtained);
+        $this->assertSame('40.00', $published->fresh()->marks_obtained);
     }
 }
