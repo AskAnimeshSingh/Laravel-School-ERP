@@ -64,6 +64,7 @@
                     </select>
                 </div>
                 <div class="md:col-span-2">
+                    <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="replace" value="1"> Replace if the period is filled</label>
                     <button class="erp-btn-accent erp-btn-sm">Save slot</button>
                 </div>
             </form>

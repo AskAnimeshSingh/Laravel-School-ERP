@@ -8,6 +8,7 @@ use App\Models\PurchaseRequest;
 use App\Models\User;
 use App\Services\ApprovalEngine;
 use App\Services\AuditLogger;
+use App\Services\NumberSequence;
 use App\Services\PublicUploadService;
 use App\Services\SettingsService;
 use Illuminate\Http\UploadedFile;
@@ -75,10 +76,8 @@ class PurchaseRequestService
             throw new RuntimeException('Only the requester can submit this purchase.');
         }
 
-        $amount = (float) $purchase->estimated_amount;
-        if ($amount <= 0) {
-            $amount = (float) $purchase->quotations()->max('amount');
-        }
+        // The larger of the estimate and any quote decides how many signatures are needed.
+        $amount = max((float) $purchase->estimated_amount, (float) $purchase->quotations()->max('amount'));
 
         $threshold = (float) $this->settings->get('finance', 'dual_approval_threshold', 10000);
         $requiresDual = $purchase->is_emergency || $amount >= $threshold;
@@ -189,6 +188,22 @@ class PurchaseRequestService
         });
     }
 
+    public function receive(PurchaseRequest $purchase, User $actor, string $notes): PurchaseRequest
+    {
+        if ($purchase->status !== PurchaseRequest::STATUS_EXECUTED) {
+            throw new RuntimeException('Issue the purchase order before recording goods.');
+        }
+
+        if ($purchase->received_at) {
+            throw new RuntimeException('Goods are already recorded as received.');
+        }
+
+        $purchase->forceFill(['received_at' => now(), 'received_by' => $actor->id, 'receipt_notes' => $notes])->save();
+        $this->auditLogger->log('accounts', 'purchase.received', $purchase, null, ['notes' => $notes]);
+
+        return $purchase;
+    }
+
     public function reject(ApprovalRequest $approval, User $actor, ?string $note = null): ApprovalRequest
     {
         $this->assertType($approval);
@@ -204,7 +219,7 @@ class PurchaseRequestService
     {
         $short = $this->settings->get('identity', 'short_name', 'MAPMV') ?: 'MAPMV';
         $year = now('Asia/Kolkata')->format('Y');
-        $count = PurchaseRequest::query()->whereNotNull('po_number')->count() + 1;
+        $count = NumberSequence::next('purchase', PurchaseRequest::query()->whereNotNull('po_number')->count());
 
         return sprintf('PO/%s-%s/%05d', $short, $year, $count);
     }

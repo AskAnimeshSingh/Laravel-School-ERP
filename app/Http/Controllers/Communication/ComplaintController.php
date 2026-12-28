@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Communication;
 
 use App\Http\Controllers\Controller;
 use App\Models\Complaint;
+use App\Services\AccessScope;
 use App\Services\Communication\ComplaintService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,8 @@ class ComplaintController extends Controller
             'student_id' => ['nullable', 'exists:students,id'],
         ]);
 
+        abort_unless(empty($data['student_id']) || app(AccessScope::class)->canSeeStudent($request->user(), (int) $data['student_id']), 403);
+
         $complaint = $complaints->open($data, $request->user());
 
         return redirect()->route('communication.complaints.show', $complaint)->with('success', 'Complaint submitted.');
@@ -46,7 +49,7 @@ class ComplaintController extends Controller
 
         abort_unless($canManage || $complaint->raised_by === $request->user()->id, 403);
 
-        $complaint->load(['messages.user', 'raiser', 'student']);
+        $complaint->load(['messages' => fn ($q) => $q->when(! $canManage, fn ($m) => $m->where('is_internal', false))->with('user'), 'raiser', 'student']);
 
         return view('communication.complaints.show', [
             'complaint' => $complaint,

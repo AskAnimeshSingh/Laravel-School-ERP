@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Students;
 
+use App\Models\Section;
 use App\Models\Student;
 use App\Models\StudentCorrectionRequest;
+use App\Models\TeacherAllocation;
 use App\Models\User;
 use Database\Seeders\AcademicStructureSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -66,7 +68,12 @@ class StudentEditTest extends TestCase
 
         $correction = StudentCorrectionRequest::query()->firstOrFail();
 
+        // Date of birth needs management: the principal cannot approve it, least of all their own request.
         $this->actingAs($principal)
+            ->post(route('students.corrections.approve', [$student, $correction]))
+            ->assertForbidden();
+
+        $this->actingAs(User::factory()->role('management_1')->create())
             ->post(route('students.corrections.approve', [$student, $correction]))
             ->assertRedirect();
 
@@ -87,7 +94,22 @@ class StudentEditTest extends TestCase
     public function test_teacher_can_view_student_but_edit_is_gated(): void
     {
         $teacher = User::factory()->role('teacher')->create();
-        $student = Student::factory()->create();
+        $section = Section::query()->firstOrFail();
+        $student = Student::factory()->create([
+            'section_id' => $section->id,
+            'school_class_id' => $section->school_class_id,
+            'academic_session_id' => $section->academic_session_id,
+        ]);
+        TeacherAllocation::query()->create([
+            'user_id' => $teacher->id,
+            'academic_session_id' => $section->academic_session_id,
+            'school_class_id' => $section->school_class_id,
+            'section_id' => $section->id,
+        ]);
+
+        $this->actingAs($teacher)
+            ->get(route('students.show', Student::factory()->create(['section_id' => null])))
+            ->assertForbidden();
 
         $this->actingAs($teacher)
             ->get(route('students.show', $student))

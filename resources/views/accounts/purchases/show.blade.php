@@ -24,7 +24,9 @@
             <h3 class="font-semibold">Quotations</h3>
             <ul class="mt-2 space-y-1 text-sm">
                 @foreach ($purchase->quotations as $quote)
-                    <li>{{ $quote->vendor_name ?? $quote->vendor?->name }} · {{ \App\Support\Money::format($quote->amount) }}</li>
+                    <li>{{ $quote->vendor_name ?? $quote->vendor?->name }} · {{ \App\Support\Money::format($quote->amount) }}
+                        @if ($quote->quote_path)· <a class="underline" href="{{ asset($quote->quote_path) }}" target="_blank" rel="noopener">file</a>@endif
+                    </li>
                 @endforeach
             </ul>
         </div>
@@ -37,10 +39,34 @@
         </form>
     @endif
 
+    @if ($purchase->status === 'executed')
+        <div class="erp-card mt-4 max-w-md p-5 text-sm">
+            @if ($purchase->received_at)
+                <p>Goods received on {{ \Illuminate\Support\Carbon::parse($purchase->received_at)->format('d-m-Y') }} — {{ $purchase->receipt_notes }}</p>
+                @if (auth()->user()->hasPermission('accounts.expense.manage'))
+                    <a class="erp-btn-primary erp-btn-sm mt-3" href="{{ route('accounts.expenses.create', ['purchase_id' => $purchase->id]) }}">Record payment as expense</a>
+                @endif
+            @else
+                <form method="POST" action="{{ route('accounts.purchases.receive', $purchase) }}" class="space-y-2">
+                    @csrf
+                    <label class="block">What was received?<textarea name="receipt_notes" class="erp-input mt-1" rows="2" required></textarea></label>
+                    <button class="erp-btn-primary erp-btn-sm">Record goods received</button>
+                </form>
+            @endif
+        </div>
+    @endif
+
     @if ($canExecute)
         <form method="POST" action="{{ route('accounts.purchases.execute', $purchase) }}" class="erp-card mt-4 max-w-md p-5 space-y-3">
             @csrf
             <p class="text-sm text-slate-600">Issue purchase order after management approval.</p>
+            @if ($purchase->quotations->isNotEmpty())
+                <select name="selected_quotation_id" class="erp-input" aria-label="Chosen quotation">
+                    @foreach ($purchase->quotations as $quote)
+                        <option value="{{ $quote->id }}">{{ $quote->vendor_name ?? $quote->vendor?->name }} · {{ \App\Support\Money::format($quote->amount) }}</option>
+                    @endforeach
+                </select>
+            @endif
             <button class="erp-btn-primary">Execute · generate PO</button>
         </form>
     @endif

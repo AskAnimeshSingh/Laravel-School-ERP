@@ -5,11 +5,18 @@
 @section('content')
     <x-page-hero title="Dashboard" :subtitle="'Role-aware overview · '.auth()->user()->role?->name">
         <x-slot:actions>
-            <a href="{{ route('enquiries.create') }}" class="erp-btn-accent erp-btn-sm">+ Inquiry</a>
-            <a href="{{ route('attendance.index') }}" class="erp-btn-success erp-btn-sm">Mark Attendance</a>
-            <a href="{{ route('students.index') }}" class="erp-btn-secondary erp-btn-sm">Students</a>
-            <a href="{{ route('fees.index') }}" class="erp-btn-secondary erp-btn-sm">Fees</a>
-            <button type="button" class="erp-btn-danger erp-btn-sm" data-confirm-archive data-confirm-title="Archive demo record?" data-confirm-body="Normal users cannot permanently delete. This only demonstrates the global confirm modal.">Delete alert</button>
+            @canany(['admissions.create', 'students.create'])
+                <a href="{{ route('enquiries.create') }}" class="erp-btn-accent erp-btn-sm">{{ __('+ Enquiry') }}</a>
+            @endcanany
+            @can('attendance.mark')
+                <a href="{{ route('attendance.index') }}" class="erp-btn-success erp-btn-sm">{{ __('Mark Attendance') }}</a>
+            @endcan
+            @can('students.view')
+                <a href="{{ route('students.index') }}" class="erp-btn-secondary erp-btn-sm">{{ __('Students') }}</a>
+            @endcan
+            @can('fees.ledger.view')
+                <a href="{{ route('fees.index') }}" class="erp-btn-secondary erp-btn-sm">{{ __('Fees') }}</a>
+            @endcan
         </x-slot:actions>
     </x-page-hero>
 

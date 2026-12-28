@@ -5,21 +5,25 @@ namespace App\Http\Controllers\Students;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicSession;
 use App\Models\AuditLog;
-use App\Models\Enrollment;
 use App\Models\FeeAdjustment;
+use App\Models\Guardian;
 use App\Models\SchoolClass;
 use App\Models\Section;
 use App\Models\Student;
 use App\Models\StudentCorrectionRequest;
 use App\Models\StudentDocument;
+use App\Services\AccessScope;
+use App\Services\AccountService;
 use App\Services\AdmissionService;
 use App\Services\AuditLogger;
 use App\Services\FeeEstimateService;
 use App\Services\FeeStructureService;
 use App\Services\PublicUploadService;
+use App\Support\Csv;
 use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -29,7 +33,7 @@ class StudentController extends Controller
 {
     public function index(Request $request): View
     {
-        $students = Student::query()
+        $students = app(AccessScope::class)->students(Student::query(), $request->user())
             ->with(['schoolClass', 'section', 'academicSession'])
             ->when($request->string('q')->toString(), function ($q, $term): void {
                 $q->where(function ($inner) use ($term): void {
@@ -164,6 +168,8 @@ class StudentController extends Controller
 
     public function show(Student $student): View
     {
+        abort_unless(app(AccessScope::class)->canSeeStudent(auth()->user(), $student), 403);
+
         $student->load([
             'schoolClass',
             'section',
@@ -270,17 +276,33 @@ class StudentController extends Controller
         }
 
         unset($data['photo'], $data['guardian_name'], $data['guardian_mobile'], $data['guardian_email']);
-        $student->update($data);
+
+        DB::transaction(function () use ($student, $data): void {
+            $student->update(Arr::except($data, ['academic_session_id', 'school_class_id', 'section_id']));
+
+            $sessionId = $data['academic_session_id'] ?? $student->academic_session_id;
+            $classId = $data['school_class_id'] ?? $student->school_class_id;
+            $sectionId = array_key_exists('section_id', $data) ? $data['section_id'] : $student->section_id;
+
+            if ($sessionId && $classId) {
+                $student->enroll((int) $sessionId, (int) $classId, $sectionId ? (int) $sectionId : null);
+            }
+        });
 
         $primary = $student->guardians()->wherePivot('is_primary', true)->first()
             ?? $student->guardians()->first();
 
         if ($primary) {
-            $primary->update([
-                'name' => $request->input('guardian_name', $primary->name),
-                'mobile' => $request->input('guardian_mobile', $primary->mobile),
-                'email' => $request->input('guardian_email', $primary->email),
-            ]);
+            $before = $primary->only(['name', 'mobile', 'email']);
+            $primary->update(array_filter([
+                'name' => $request->input('guardian_name'),
+                'mobile' => $request->input('guardian_mobile'),
+                'email' => $request->input('guardian_email'),
+            ], fn ($value): bool => filled($value)));
+
+            if ($primary->wasChanged()) {
+                $auditLogger->log('students', 'guardian.update', $primary, $before, $primary->only(['name', 'mobile', 'email']));
+            }
         }
 
         $auditLogger->log('students', 'update', $student, $old, $student->fresh()->only(array_keys($old)));
@@ -375,8 +397,12 @@ class StudentController extends Controller
         abort_unless($correction->student_id === $student->id, 404);
         abort_unless($correction->status === StudentCorrectionRequest::STATUS_PENDING, 422);
 
-        if ($correction->requires_management && ! auth()->user()?->isManagement() && ! auth()->user()?->hasPermission('admissions.approve')) {
-            abort(403);
+        if ($correction->requires_management && ! auth()->user()?->isManagement()) {
+            abort(403, 'This field needs management approval.');
+        }
+
+        if ((int) $correction->requested_by === (int) auth()->id() && ! auth()->user()?->isManagement()) {
+            abort(403, 'You cannot approve your own correction request.');
         }
 
         if ($correction->field_key === 'admission_no') {
@@ -416,6 +442,42 @@ class StudentController extends Controller
         return back()->with('success', 'Sensitive correction verified, applied, and logged.');
     }
 
+    /** Creates (or resets) the parent's portal sign-in and shows the password once. */
+    public function guardianLogin(Student $student, Guardian $guardian, AdmissionService $admissions, AccountService $accounts): RedirectResponse
+    {
+        abort_unless($student->guardians()->whereKey($guardian->id)->exists(), 404);
+
+        $user = $admissions->linkParentUser($guardian, auth()->user());
+        abort_unless($user->hasRole('parent'), 422, 'That account belongs to a member of staff.');
+
+        return back()
+            ->with('success', 'Parent sign-in: '.$user->email)
+            ->with('temporary_password', $accounts->issueTemporaryPassword($user));
+    }
+
+    public function corrections(): View
+    {
+        return view('students.corrections', [
+            'corrections' => StudentCorrectionRequest::query()
+                ->with(['student', 'requester'])
+                ->where('status', StudentCorrectionRequest::STATUS_PENDING)
+                ->latest()
+                ->paginate(25),
+        ]);
+    }
+
+    public function rejectCorrection(Student $student, StudentCorrectionRequest $correction, AuditLogger $auditLogger): RedirectResponse
+    {
+        abort_unless($correction->student_id === $student->id, 404);
+        abort_unless($correction->status === StudentCorrectionRequest::STATUS_PENDING, 422);
+        abort_if($correction->requires_management && ! auth()->user()->isManagement(), 403, 'This field needs management.');
+
+        $correction->update(['status' => 'rejected', 'approved_by' => auth()->id()]);
+        $auditLogger->log('students', 'correction.reject', $correction);
+
+        return back()->with('success', 'Correction request rejected.');
+    }
+
     public function promote(Request $request, Student $student, AuditLogger $auditLogger): RedirectResponse
     {
         $data = $request->validate([
@@ -434,26 +496,11 @@ class StudentController extends Controller
 
         $old = $student->only(['academic_session_id', 'school_class_id', 'section_id']);
 
-        DB::transaction(function () use ($student, $data): void {
-            $student->enrollments()
-                ->where('status', 'active')
-                ->update(['status' => 'completed']);
-
-            Enrollment::query()->create([
-                'student_id' => $student->id,
-                'academic_session_id' => $data['academic_session_id'],
-                'school_class_id' => $data['school_class_id'],
-                'section_id' => $data['section_id'] ?? null,
-                'status' => 'active',
-                'enrolled_on' => now('Asia/Kolkata')->toDateString(),
-            ]);
-
-            $student->update([
-                'academic_session_id' => $data['academic_session_id'],
-                'school_class_id' => $data['school_class_id'],
-                'section_id' => $data['section_id'] ?? null,
-            ]);
-        });
+        DB::transaction(fn () => $student->enroll(
+            (int) $data['academic_session_id'],
+            (int) $data['school_class_id'],
+            isset($data['section_id']) ? (int) $data['section_id'] : null,
+        ));
 
         $auditLogger->log('students', 'promote', $student, $old, $student->fresh()->only(array_keys($old)));
 
@@ -493,32 +540,25 @@ class StudentController extends Controller
     {
         $filename = 'students-'.now('Asia/Kolkata')->format('Ymd-His').'.csv';
 
-        $query = Student::query()
+        app(AuditLogger::class)->log('students', 'export', null, null, ['filters' => $request->query()]);
+
+        $query = app(AccessScope::class)->students(Student::query(), $request->user())
             ->with(['schoolClass', 'section'])
             ->when($request->string('status')->toString() ?: 'active', fn ($q, $status) => $q->where('status', $status))
             ->orderBy('admission_no');
 
-        return response()->streamDownload(function () use ($query): void {
-            $out = fopen('php://output', 'w');
-            fputcsv($out, ['Admission No', 'Name', 'Class', 'Section', 'DOB', 'Status', 'Admission Date']);
-
-            $query->chunk(200, function ($rows) use ($out): void {
-                foreach ($rows as $student) {
-                    fputcsv($out, [
-                        $student->admission_no,
-                        $student->fullName(),
-                        $student->schoolClass?->name,
-                        $student->section?->name,
-                        optional($student->date_of_birth)->format('d-m-Y'),
-                        $student->status,
-                        optional($student->admission_date)->format('d-m-Y'),
-                    ]);
-                }
-            });
-
-            fclose($out);
-        }, $filename, [
-            'Content-Type' => 'text/csv',
-        ]);
+        return Csv::download(
+            $filename,
+            ['Admission No', 'Name', 'Class', 'Section', 'DOB', 'Status', 'Admission Date'],
+            $query->get()->map(fn (Student $student): array => [
+                $student->admission_no,
+                $student->fullName(),
+                $student->schoolClass?->name,
+                $student->section?->name,
+                optional($student->date_of_birth)->format('d-m-Y'),
+                $student->status,
+                optional($student->admission_date)->format('d-m-Y'),
+            ]),
+        );
     }
 }

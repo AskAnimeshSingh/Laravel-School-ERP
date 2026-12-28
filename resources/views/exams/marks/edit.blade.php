@@ -40,7 +40,7 @@
                             </td>
                         @else
                             <td class="px-2 py-2">
-                                <input type="number" step="0.01" name="marks[{{ $student->id }}][marks_obtained]" class="erp-input w-28" value="{{ old('marks.'.$student->id.'.marks_obtained', $entry?->marks_obtained) }}">
+                                <input type="number" step="0.01" min="0" max="{{ (float) $examSubject->max_marks }}" name="marks[{{ $student->id }}][marks_obtained]" class="erp-input w-28" value="{{ old('marks.'.$student->id.'.marks_obtained', $entry?->marks_obtained) }}">
                             </td>
                         @endif
                         <td class="px-2 py-2 text-slate-500">{{ $entry?->status ?? '—' }}</td>
@@ -52,6 +52,32 @@
             <button class="erp-btn-primary erp-btn-sm">Save draft</button>
         </div>
     </form>
+
+    @unless ($descriptive)
+        <p class="mt-2 text-sm text-slate-500">Maximum {{ (float) $examSubject->max_marks }} · pass {{ (float) $examSubject->pass_marks }}. Leave blank if absent.</p>
+    @endunless
+
+    @php($published = $grid->filter(fn ($row) => $row['entry']?->status === 'published'))
+    @if ($published->isNotEmpty())
+        <section class="erp-card mt-4 p-4">
+            <h2 class="font-semibold">Correct a published result</h2>
+            <p class="mb-3 text-sm text-slate-500">The published mark stays on record. Management must approve the new one.</p>
+            @foreach ($published as $row)
+                <form method="POST" action="{{ route('exams.marks.correct', $row['entry']) }}" class="mb-2 flex flex-wrap items-center gap-2 text-sm">
+                    @csrf
+                    <span class="w-44 truncate">{{ $row['student']->fullName() }}</span>
+                    @if ($descriptive)
+                        <input name="grade" class="erp-input max-w-[6rem]" value="{{ $row['entry']->grade }}" aria-label="Grade">
+                        <input name="descriptive_remark" class="erp-input max-w-xs" value="{{ $row['entry']->descriptive_remark }}" aria-label="Remark">
+                    @else
+                        <input type="number" step="0.01" min="0" max="{{ (float) $examSubject->max_marks }}" name="marks_obtained" class="erp-input max-w-[7rem]" value="{{ $row['entry']->marks_obtained }}" aria-label="Marks">
+                    @endif
+                    <input name="reason" class="erp-input max-w-xs" placeholder="Reason" required>
+                    <button class="erp-btn-secondary erp-btn-sm">Request correction</button>
+                </form>
+            @endforeach
+        </section>
+    @endif
 
     <form method="POST" action="{{ route('exams.marks.submit', $examSubject) }}" class="mt-3">
         @csrf

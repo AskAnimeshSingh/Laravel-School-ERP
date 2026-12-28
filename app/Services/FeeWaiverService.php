@@ -8,7 +8,6 @@ use App\Models\FeeInvoice;
 use App\Models\FeeInvoiceItem;
 use App\Models\StudentFeeAccount;
 use App\Models\User;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -31,6 +30,20 @@ class FeeWaiverService
 
         /** @var StudentFeeAccount $account */
         $account = StudentFeeAccount::query()->findOrFail($data['student_fee_account_id']);
+
+        $open = (float) FeeInvoice::query()
+            ->where('student_fee_account_id', $account->id)
+            ->when($data['fee_invoice_id'] ?? null, fn ($q, $id) => $q->whereKey($id))
+            ->whereIn('status', [FeeInvoice::STATUS_OPEN, FeeInvoice::STATUS_PARTIAL])
+            ->sum('outstanding_amount');
+        $waiting = (float) FeeAdjustment::query()
+            ->where('student_fee_account_id', $account->id)
+            ->where('status', FeeAdjustment::STATUS_PENDING)
+            ->sum('amount');
+
+        if ($amount > $open - $waiting + 0.009) {
+            throw new RuntimeException('Waiver exceeds the dues still open (₹'.number_format(max(0, $open - $waiting), 2).' after pending requests).');
+        }
 
         return DB::transaction(function () use ($data, $actor, $amount, $account): FeeAdjustment {
             $adjustment = FeeAdjustment::query()->create([
@@ -119,9 +132,9 @@ class FeeWaiverService
             throw new RuntimeException('Principal cannot approve fee waivers.');
         }
 
-        $this->approvals->approve($approval, $actor, $note, false);
-
+        // One transaction: if the waiver cannot be applied, the approval is rolled back too.
         return DB::transaction(function () use ($approval, $actor, $note): FeeAdjustment {
+            $this->approvals->approve($approval, $actor, $note, false);
             $this->approvals->execute($approval, $actor, $note, function (ApprovalRequest $request): void {
                 $adjustment = FeeAdjustment::query()->findOrFail((int) ($request->payload['fee_adjustment_id'] ?? $request->subject_id));
                 $this->applyWaiver($adjustment);
@@ -141,6 +154,7 @@ class FeeWaiverService
         $adjustment->save();
 
         $this->auditLogger->log('fees', 'waiver.reject', $adjustment, null, null, $note, $approval->reference());
+        app(Notifier::class)->guardiansOf([$adjustment->student_id], ucfirst($adjustment->type).' request not approved', 'Please contact the school office for details.', 'fees.waiver');
 
         return $adjustment;
     }
@@ -169,26 +183,8 @@ class FeeWaiverService
                 }
 
                 $invoice->waived_amount = round((float) $invoice->waived_amount + $applicable, 2);
-                $invoice->outstanding_amount = round(
-                    (float) $invoice->original_amount
-                    + (float) $invoice->late_fee_amount
-                    - (float) $invoice->waived_amount
-                    - (float) $invoice->paid_amount,
-                    2,
-                );
-                $invoice->status = (float) $invoice->outstanding_amount <= 0.009
-                    ? FeeInvoice::STATUS_PAID
-                    : (((float) $invoice->paid_amount > 0 || (float) $invoice->waived_amount > 0)
-                        ? FeeInvoice::STATUS_PARTIAL
-                        : FeeInvoice::STATUS_OPEN);
-                $invoice->save();
-
-                $item = $invoice->items()->orderBy('id')->first();
-                if ($item instanceof FeeInvoiceItem) {
-                    $item->waived_amount = round((float) $item->waived_amount + $applicable, 2);
-                    $item->payable_amount = round((float) $item->original_amount - (float) $item->waived_amount, 2);
-                    $item->save();
-                }
+                $invoice->recalculate();
+                $this->spreadOverItems($invoice, $applicable);
 
                 $remaining = round($remaining - $applicable, 2);
             }
@@ -199,15 +195,75 @@ class FeeWaiverService
 
             $adjustment->status = FeeAdjustment::STATUS_ACTIVE;
             $adjustment->save();
+            app(Notifier::class)->guardiansOf([$adjustment->student_id], ucfirst($adjustment->type).' approved', 'The fee ledger has been updated.', 'fees.waiver');
 
             $this->auditLogger->log('fees', 'waiver.apply', $adjustment, null, [
                 'amount' => $adjustment->amount,
                 'original_preserved' => true,
             ], null, $adjustment->approvalRequest?->reference());
 
-            Cache::flush();
-
             return $adjustment->fresh();
+        });
+    }
+
+    /** Spreads a waiver over the invoice lines so no line goes below zero. */
+    private function spreadOverItems(FeeInvoice $invoice, float $amount): void
+    {
+        foreach ($invoice->items()->orderByDesc('payable_amount')->get() as $item) {
+            /** @var FeeInvoiceItem $item */
+            $part = max(0, min($amount, (float) $item->original_amount - (float) $item->waived_amount));
+            $item->waived_amount = round((float) $item->waived_amount + $part, 2);
+            $item->payable_amount = round((float) $item->original_amount - (float) $item->waived_amount, 2);
+            $item->save();
+            $amount = round($amount - $part, 2);
+        }
+    }
+
+    /** Stops a concession that is in force. What was already paid or settled stays as it is. */
+    public function cancel(FeeAdjustment $adjustment, User $actor, string $reason): FeeAdjustment
+    {
+        if (! $actor->isManagement()) {
+            throw new RuntimeException('Only management can cancel an approved concession.');
+        }
+
+        if (! $adjustment->isActive()) {
+            throw new RuntimeException('Only an active concession can be cancelled.');
+        }
+
+        return DB::transaction(function () use ($adjustment, $reason): FeeAdjustment {
+            $remaining = (float) $adjustment->amount;
+
+            $invoices = FeeInvoice::query()
+                ->where('student_fee_account_id', $adjustment->student_fee_account_id)
+                ->when($adjustment->fee_invoice_id, fn ($q, $id) => $q->whereKey($id))
+                ->where('waived_amount', '>', 0)
+                ->orderByDesc('due_on')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($invoices as $invoice) {
+                $back = min($remaining, (float) $invoice->waived_amount);
+                if ($back <= 0) {
+                    continue;
+                }
+
+                $invoice->waived_amount = round((float) $invoice->waived_amount - $back, 2);
+                $invoice->recalculate();
+                $left = $back;
+                foreach ($invoice->items()->where('waived_amount', '>', 0)->get() as $item) {
+                    $part = min($left, (float) $item->waived_amount);
+                    $item->waived_amount = round((float) $item->waived_amount - $part, 2);
+                    $item->payable_amount = round((float) $item->original_amount - (float) $item->waived_amount, 2);
+                    $item->save();
+                    $left = round($left - $part, 2);
+                }
+                $remaining = round($remaining - $back, 2);
+            }
+
+            $adjustment->update(['status' => FeeAdjustment::STATUS_CANCELLED, 'effective_to' => now('Asia/Kolkata')->toDateString()]);
+            $this->auditLogger->log('fees', 'waiver.cancel', $adjustment, ['status' => FeeAdjustment::STATUS_ACTIVE], ['status' => FeeAdjustment::STATUS_CANCELLED], $reason);
+
+            return $adjustment;
         });
     }
 

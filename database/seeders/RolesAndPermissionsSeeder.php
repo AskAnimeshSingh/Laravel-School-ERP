@@ -164,7 +164,10 @@ class RolesAndPermissionsSeeder extends Seeder
             }
 
             $ids = collect($keys)->map(fn (string $key) => $all[$key] ?? null)->filter()->values()->all();
-            $role->permissions()->sync($ids);
+            // Keep whatever an administrator has since set on the role screen.
+            if ($role->permissions()->doesntExist()) {
+                $role->permissions()->sync($ids);
+            }
         }
     }
 }

@@ -28,8 +28,9 @@ class SalaryService
             throw new RuntimeException('Salary structure can only be set for appointed staff.');
         }
 
-        if (! $actor->hasPermission('salary.manage') && ! $actor->isManagement()) {
-            throw new RuntimeException('You cannot manage salary structures.');
+        // Anyone else raises a revision that management approves.
+        if (! $actor->isManagement()) {
+            throw new RuntimeException('Only management can set a salary directly. Send a revision for approval.');
         }
 
         $computed = $this->computeAmounts($amounts);
@@ -125,10 +126,14 @@ class SalaryService
         return DB::transaction(function () use ($approval, $actor, $note, $revision, $staff): ApprovalRequest {
             $result = $this->approvals->approve($approval, $actor, $note);
 
-            SalaryStructure::query()
-                ->where('staff_id', $staff->id)
-                ->where('status', SalaryStructure::STATUS_ACTIVE)
-                ->update(['status' => SalaryStructure::STATUS_ARCHIVED]);
+            $scheduled = $revision->effective_from->toDateString() > now('Asia/Kolkata')->toDateString();
+
+            if (! $scheduled) {
+                SalaryStructure::query()
+                    ->where('staff_id', $staff->id)
+                    ->where('status', SalaryStructure::STATUS_ACTIVE)
+                    ->update(['status' => SalaryStructure::STATUS_ARCHIVED]);
+            }
 
             SalaryStructure::query()->create([
                 'staff_id' => $staff->id,
@@ -138,7 +143,7 @@ class SalaryService
                 'deductions' => $revision->deductions,
                 'gross' => $revision->gross,
                 'net' => $revision->net,
-                'status' => SalaryStructure::STATUS_ACTIVE,
+                'status' => $scheduled ? SalaryStructure::STATUS_SCHEDULED : SalaryStructure::STATUS_ACTIVE,
                 'effective_from' => $revision->effective_from,
                 'created_by' => $actor->id,
             ]);

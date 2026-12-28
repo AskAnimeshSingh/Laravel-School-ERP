@@ -33,6 +33,10 @@
                         @endforeach
                     </select>
                 </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <label class="erp-label">Maximum marks<input type="number" name="max_marks" class="erp-input mt-1" value="100" min="1" required></label>
+                    <label class="erp-label">Pass marks<input type="number" name="pass_marks" class="erp-input mt-1" value="33" min="0" required></label>
+                </div>
                 <label class="flex items-center gap-2 text-sm">
                     <input type="checkbox" name="is_descriptive" value="1">
                     Descriptive assessment
@@ -53,7 +57,7 @@
                             @endif
                         </div>
                         @if (auth()->user()->hasPermission('exams.marks'))
-                            <select class="erp-input erp-btn-sm" onchange="if(this.value) location.href=this.value">
+                            <select class="erp-input erp-btn-sm max-w-[10rem]" aria-label="Marks grid section" onchange="if(this.value) location.href=this.value">
                                 <option value="">Marks grid…</option>
                                 @foreach ($sections as $section)
                                     @if ($section->school_class_id === $examSubject->school_class_id)

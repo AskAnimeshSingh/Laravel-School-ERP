@@ -2,15 +2,16 @@
 
 namespace App\Services;
 
+use App\Models\ApprovalRequest;
 use App\Models\DailyCashClosing;
 use App\Models\FeeInvoice;
 use App\Models\FeePayment;
 use App\Models\FeePaymentAllocation;
 use App\Models\FeeReceipt;
+use App\Models\Refund;
 use App\Models\StudentFeeAccount;
 use App\Models\User;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -20,6 +21,8 @@ class FeeCollectionService
         private FeeLedgerService $ledger,
         private AuditLogger $auditLogger,
         private SettingsService $settings,
+        private LateFeeService $lateFees,
+        private ApprovalEngine $approvals,
     ) {}
 
     /**
@@ -49,9 +52,23 @@ class FeeCollectionService
             throw new RuntimeException('Cheque number is required.');
         }
 
+        $paidOn = Carbon::parse($data['paid_on'])->toDateString();
+        if ($paidOn > now('Asia/Kolkata')->toDateString()) {
+            throw new RuntimeException('Payment date cannot be in the future.');
+        }
+
+        if (! $actor->isManagement() && DailyCashClosing::query()->whereDate('closing_date', $paidOn)->exists()) {
+            throw new RuntimeException('The cash book for that date is already closed.');
+        }
+
+        if ($mode === FeePayment::MODE_UPI && FeePayment::query()->where('mode', $mode)->where('reference_no', $data['reference_no'])->where('status', FeePayment::STATUS_POSTED)->exists()) {
+            throw new RuntimeException('This UPI reference is already recorded against a receipt.');
+        }
+
         return DB::transaction(function () use ($data, $actor, $amount, $mode): FeePayment {
             /** @var StudentFeeAccount $account */
-            $account = StudentFeeAccount::query()->with(['invoices' => fn ($q) => $q->orderBy('due_on')])->findOrFail($data['student_fee_account_id']);
+            $account = StudentFeeAccount::query()->lockForUpdate()->findOrFail($data['student_fee_account_id']);
+            $this->lateFees->apply($account);
 
             $outstanding = $this->ledger->accountOutstanding($account);
             if ($amount > $outstanding + 0.009) {
@@ -89,19 +106,71 @@ class FeeCollectionService
                 'receipt_no' => $receipt->receipt_no,
             ]);
 
-            $this->bustWidgetCache();
+            app(Notifier::class)->guardiansOf([$payment->student_id], 'Fee received', 'Receipt '.$receipt->receipt_no.' is ready in the parent portal.', 'fees.receipt');
 
             return $payment->fresh(['receipt', 'allocations.feeInvoice']);
         });
     }
 
+    /**
+     * Accounts cannot undo their own receipts: they ask, and management decides.
+     */
+    public function requestReversal(FeePayment $payment, User $actor, string $reason): ApprovalRequest
+    {
+        if (! $actor->hasPermission('fees.collect')) {
+            throw new RuntimeException('Not allowed to request a reversal.');
+        }
+
+        $this->assertReversible($payment);
+
+        $open = ApprovalRequest::query()
+            ->where('type', ApprovalRequest::TYPE_PAYMENT_REVERSAL)
+            ->where('subject_type', FeePayment::class)
+            ->where('subject_id', $payment->id)
+            ->where('status', ApprovalRequest::STATUS_PENDING_APPROVAL)
+            ->exists();
+
+        if ($open) {
+            throw new RuntimeException('A reversal for this receipt is already waiting for approval.');
+        }
+
+        return $this->approvals->create(
+            ApprovalRequest::TYPE_PAYMENT_REVERSAL,
+            'Reverse receipt '.($payment->receipt?->receipt_no ?? '#'.$payment->id),
+            $actor,
+            $payment,
+            (float) $payment->amount,
+            false,
+            ['fee_payment_id' => $payment->id, 'reason' => $reason],
+            ApprovalRequest::STATUS_PENDING_APPROVAL,
+        );
+    }
+
+    public function approveReversal(ApprovalRequest $approval, User $actor, ?string $note = null): FeePayment
+    {
+        if (! $actor->isManagement()) {
+            throw new RuntimeException('Only management can approve a reversal.');
+        }
+
+        return DB::transaction(function () use ($approval, $actor, $note): FeePayment {
+            $this->approvals->approve($approval, $actor, $note);
+            $payment = FeePayment::query()->findOrFail((int) $approval->payload['fee_payment_id']);
+            $reversed = $this->reverse($payment, $actor, (string) $approval->payload['reason']);
+            $this->approvals->execute($approval->fresh(), $actor, $note);
+
+            return $reversed;
+        });
+    }
+
     public function reverse(FeePayment $payment, User $actor, string $reason): FeePayment
     {
-        if (! $payment->isPosted()) {
-            throw new RuntimeException('Payment is already reversed.');
+        if (! $actor->isManagement()) {
+            throw new RuntimeException('Only management can reverse a receipt. Raise a reversal request instead.');
         }
 
         return DB::transaction(function () use ($payment, $actor, $reason): FeePayment {
+            $payment = FeePayment::query()->lockForUpdate()->findOrFail($payment->id);
+            $this->assertReversible($payment);
             $payment->load(['allocations.feeInvoice', 'receipt']);
 
             foreach ($payment->allocations as $allocation) {
@@ -111,15 +180,7 @@ class FeeCollectionService
                 }
 
                 $invoice->paid_amount = max(0, round((float) $invoice->paid_amount - (float) $allocation->amount, 2));
-                $invoice->outstanding_amount = round(
-                    (float) $invoice->original_amount
-                    + (float) $invoice->late_fee_amount
-                    - (float) $invoice->waived_amount
-                    - (float) $invoice->paid_amount,
-                    2,
-                );
-                $invoice->status = $this->statusForInvoice($invoice);
-                $invoice->save();
+                $invoice->recalculate();
             }
 
             $payment->status = FeePayment::STATUS_REVERSED;
@@ -133,14 +194,24 @@ class FeeCollectionService
                 $payment->receipt->save();
             }
 
-            $this->auditLogger->log('fees', 'payment.reverse', $payment, null, [
+            $this->auditLogger->log('fees', 'payment.reverse', $payment, ['status' => FeePayment::STATUS_POSTED], [
+                'status' => $payment->status,
                 'reason' => $reason,
-            ]);
-
-            $this->bustWidgetCache();
+            ], $reason);
 
             return $payment->fresh(['receipt', 'allocations']);
         });
+    }
+
+    private function assertReversible(FeePayment $payment): void
+    {
+        if (! $payment->isPosted()) {
+            throw new RuntimeException('Payment is already reversed.');
+        }
+
+        if (Refund::query()->where('fee_payment_id', $payment->id)->whereNotIn('status', [Refund::STATUS_REJECTED, Refund::STATUS_CANCELLED])->exists()) {
+            throw new RuntimeException('This receipt has a refund against it and cannot be reversed.');
+        }
     }
 
     /**
@@ -176,23 +247,33 @@ class FeeCollectionService
     public function closeDay(Carbon|string $date, User $actor, ?string $notes = null): DailyCashClosing
     {
         $day = Carbon::parse($date)->toDateString();
+
+        if ($day > now('Asia/Kolkata')->toDateString()) {
+            throw new RuntimeException('A future date cannot be closed.');
+        }
+
+        $existing = DailyCashClosing::query()->whereDate('closing_date', $day)->first();
+        if ($existing && ! $actor->isManagement()) {
+            throw new RuntimeException('That day is already closed. Only management can close it again.');
+        }
+
         $summary = $this->collectionSummaryForDate($day);
+        $values = [
+            'cash_total' => $summary['cash'],
+            'upi_total' => $summary['upi'],
+            'bank_total' => $summary['bank'],
+            'cheque_total' => $summary['cheque'],
+            'grand_total' => $summary['total'],
+            'receipt_count' => $summary['receipt_count'],
+            'closed_by' => $actor->id,
+            'notes' => $notes,
+        ];
+        $old = $existing?->only(array_keys($values));
 
-        $closing = DailyCashClosing::query()->updateOrCreate(
-            ['closing_date' => $day],
-            [
-                'cash_total' => $summary['cash'],
-                'upi_total' => $summary['upi'],
-                'bank_total' => $summary['bank'],
-                'cheque_total' => $summary['cheque'],
-                'grand_total' => $summary['total'],
-                'receipt_count' => $summary['receipt_count'],
-                'closed_by' => $actor->id,
-                'notes' => $notes,
-            ],
-        );
+        $closing = $existing ?? new DailyCashClosing(['closing_date' => $day]);
+        $closing->fill($values)->save();
 
-        $this->auditLogger->log('fees', 'cash.close', $closing, null, $summary);
+        $this->auditLogger->log('fees', 'cash.close', $closing, $old, $summary);
 
         return $closing;
     }
@@ -230,15 +311,7 @@ class FeeCollectionService
             ]);
 
             $invoice->paid_amount = round((float) $invoice->paid_amount + $apply, 2);
-            $invoice->outstanding_amount = round(
-                (float) $invoice->original_amount
-                + (float) $invoice->late_fee_amount
-                - (float) $invoice->waived_amount
-                - (float) $invoice->paid_amount,
-                2,
-            );
-            $invoice->status = $this->statusForInvoice($invoice);
-            $invoice->save();
+            $invoice->recalculate();
 
             $remaining = round($remaining - $apply, 2);
         }
@@ -248,30 +321,12 @@ class FeeCollectionService
         }
     }
 
-    private function statusForInvoice(FeeInvoice $invoice): string
-    {
-        if ((float) $invoice->outstanding_amount <= 0.009) {
-            return FeeInvoice::STATUS_PAID;
-        }
-
-        if ((float) $invoice->paid_amount > 0 || (float) $invoice->waived_amount > 0) {
-            return FeeInvoice::STATUS_PARTIAL;
-        }
-
-        return FeeInvoice::STATUS_OPEN;
-    }
-
     private function nextReceiptNo(int $sessionId): string
     {
-        $sessionName = $this->settings->get('identity', 'short_name', 'MAPMV') ?: 'MAPMV';
+        $short = $this->settings->get('identity', 'short_name', 'MAPMV') ?: 'MAPMV';
         $year = now('Asia/Kolkata')->format('Y');
-        $count = FeeReceipt::query()->count() + 1;
+        $number = NumberSequence::next('receipt', FeeReceipt::query()->count());
 
-        return sprintf('RCP/%s-%s/%05d', $sessionName, $year, $count);
-    }
-
-    private function bustWidgetCache(): void
-    {
-        Cache::flush();
+        return sprintf('RCP/%s-%s/%05d', $short, $year, $number);
     }
 }

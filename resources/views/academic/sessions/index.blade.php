@@ -31,12 +31,29 @@
                             <div class="font-medium">{{ $session->name }} @if($session->is_current)<span class="text-xs text-emerald-700">CURRENT</span>@endif</div>
                             <div class="text-xs text-slate-500">{{ $session->starts_on->format('d-m-Y') }} → {{ $session->ends_on->format('d-m-Y') }}</div>
                         </div>
-                        @unless($session->is_current)
-                            <form method="POST" action="{{ route('academic.sessions.current', $session) }}">
-                                @csrf
-                                <button class="erp-btn-secondary text-xs py-1">Make current</button>
-                            </form>
-                        @endunless
+                        <div class="flex flex-wrap items-center justify-end gap-2">
+                            @if ($session->closed_at)
+                                <span class="text-xs font-semibold text-rose-600">CLOSED</span>
+                                @if (auth()->user()->isManagement())
+                                    <form method="POST" action="{{ route('academic.sessions.reopen', $session) }}" class="flex gap-1">
+                                        @csrf
+                                        <input name="reason" class="erp-input max-w-[140px] text-xs" placeholder="Reason to reopen" required>
+                                        <button class="erp-btn-secondary erp-btn-sm">Reopen</button>
+                                    </form>
+                                @endif
+                            @elseif (! $session->is_current)
+                                <form method="POST" action="{{ route('academic.sessions.current', $session) }}">
+                                    @csrf
+                                    <button class="erp-btn-secondary erp-btn-sm">Make current</button>
+                                </form>
+                                @if (auth()->user()->isManagement() || auth()->user()->hasRole('principal'))
+                                    <form method="POST" action="{{ route('academic.sessions.close', $session) }}">
+                                        @csrf
+                                        <button class="erp-btn-danger erp-btn-sm" data-confirm-archive data-confirm-title="Close this session?" data-confirm-body="Attendance and marks for it become read-only.">Close</button>
+                                    </form>
+                                @endif
+                            @endif
+                        </div>
                     </div>
                 @endforeach
             </div>

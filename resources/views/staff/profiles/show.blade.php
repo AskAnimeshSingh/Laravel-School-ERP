@@ -40,6 +40,36 @@
         <div class="erp-card mb-4 p-4 text-sm">Approval: {{ $staff->approvalRequest->reference() }} · {{ $staff->approvalRequest->status }}</div>
     @endif
 
+    @if (session('temporary_password'))
+        <div class="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm" role="alert">
+            Temporary password: <code class="select-all text-base font-bold">{{ session('temporary_password') }}</code> — shown once. It must be changed at first sign-in.
+        </div>
+    @endif
+
+    @if ($staff->status === 'appointed')
+        <div class="erp-card mb-4 p-6">
+            <h2 class="mb-2 font-semibold">ERP sign-in</h2>
+            @if ($staff->user)
+                <p class="text-sm">{{ $staff->user->email }} · {{ $staff->user->is_active ? 'active' : 'inactive' }}
+                    @can('users.manage') · <a class="underline" href="{{ route('users.edit', $staff->user) }}">Manage account</a> @endcan
+                </p>
+            @elseif (auth()->user()->hasPermission('users.manage'))
+                <form method="POST" action="{{ route('staff.profiles.login', $staff) }}" class="flex flex-wrap gap-2">
+                    @csrf
+                    <input type="email" name="email" class="erp-input max-w-xs" value="{{ $staff->email }}" placeholder="E-mail to sign in with" required aria-label="E-mail">
+                    <select name="role" class="erp-input max-w-[12rem]" required aria-label="Role">
+                        @foreach (['teacher' => 'Teacher', 'office' => 'Office', 'accountant' => 'Accountant', 'principal' => 'Principal', 'it' => 'IT operator'] as $code => $label)
+                            <option value="{{ $code }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <button class="erp-btn-primary erp-btn-sm">Create sign-in</button>
+                </form>
+            @else
+                <p class="text-sm text-slate-500">No sign-in yet. Ask the IT operator or management to create one.</p>
+            @endif
+        </div>
+    @endif
+
     <div class="erp-card p-6">
         <h2 class="mb-3 font-semibold">Documents</h2>
         @if (auth()->user()->hasPermission('staff.manage') || auth()->user()->isManagement())

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\FeeAdjustment;
 use App\Models\FeeInvoice;
 use App\Models\FeePayment;
+use App\Models\Refund;
 use App\Models\Student;
 use App\Models\StudentFeeAccount;
 use App\Support\Money;
@@ -72,6 +73,8 @@ class FeeLedgerService
                 'invoices' => collect(),
                 'payments' => collect(),
                 'adjustments' => collect(),
+                'refunds' => collect(),
+                'refunded' => 0.0,
                 'formatted' => [
                     'original' => Money::format(0),
                     'waived' => Money::format(0),
@@ -85,7 +88,14 @@ class FeeLedgerService
         $invoices = $account->invoices;
         $original = (float) $invoices->sum('original_amount');
         $waived = (float) $invoices->sum('waived_amount');
-        $paid = (float) $account->payments->where('status', FeePayment::STATUS_POSTED)->sum('amount');
+        $refunds = Refund::query()
+            ->with('feePayment.receipt')
+            ->where('student_id', $student->id)
+            ->where('academic_session_id', $sessionId)
+            ->latest()
+            ->get();
+        $refunded = (float) $refunds->where('status', Refund::STATUS_EXECUTED)->sum('amount');
+        $paid = (float) $account->payments->where('status', FeePayment::STATUS_POSTED)->sum('amount') - $refunded;
         $lateFee = (float) $invoices->sum('late_fee_amount');
         $outstanding = (float) $invoices
             ->whereIn('status', [FeeInvoice::STATUS_OPEN, FeeInvoice::STATUS_PARTIAL])
@@ -101,6 +111,8 @@ class FeeLedgerService
             'invoices' => $invoices,
             'payments' => $account->payments,
             'adjustments' => $account->adjustments,
+            'refunds' => $refunds,
+            'refunded' => $refunded,
             'formatted' => [
                 'original' => Money::format($original),
                 'waived' => Money::format($waived),
@@ -132,7 +144,7 @@ class FeeLedgerService
             return [
                 'student' => $first->student,
                 'outstanding' => (float) $rows->sum('outstanding_amount'),
-                'overdue_days' => (int) $rows->max(fn (FeeInvoice $invoice) => $invoice->due_on?->diffInDays(now()) ?? 0),
+                'overdue_days' => (int) $rows->max(fn (FeeInvoice $invoice) => $invoice->due_on?->diffInDays(now(), true) ?? 0),
             ];
         })->sortByDesc('outstanding')->values();
     }

@@ -11,9 +11,25 @@ class ReportCatalogService
     /**
      * @return list<array<string, mixed>>
      */
-    private function defaultDefinitions(): array
+    public function defaultDefinitions(): array
     {
         return [
+            ['key' => 'academic.student_register', 'module' => 'academic', 'name' => 'Student register', 'name_hi' => 'विद्यार्थी रजिस्टर', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 5],
+            ['key' => 'academic.admissions', 'module' => 'academic', 'name' => 'Admissions', 'name_hi' => 'प्रवेश रिपोर्ट', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 12],
+            ['key' => 'academic.withdrawals', 'module' => 'academic', 'name' => 'Withdrawals', 'name_hi' => 'निकासी रिपोर्ट', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 14],
+            ['key' => 'academic.promotions', 'module' => 'academic', 'name' => 'Promotion history', 'name_hi' => 'प्रोन्नति रिपोर्ट', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 16],
+            ['key' => 'attendance.corrections', 'module' => 'attendance', 'name' => 'Attendance correction history', 'name_hi' => 'उपस्थिति सुधार इतिहास', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 85],
+            ['key' => 'academic.report_cards', 'module' => 'academic', 'name' => 'Report card history', 'name_hi' => 'रिपोर्ट कार्ड इतिहास', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 75],
+            ['key' => 'fees.collection_cash', 'module' => 'fees', 'name' => 'Cash collection', 'name_hi' => 'नकद संग्रह', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 131],
+            ['key' => 'fees.collection_upi', 'module' => 'fees', 'name' => 'UPI collection', 'name_hi' => 'UPI संग्रह', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 132],
+            ['key' => 'fees.collection_class', 'module' => 'fees', 'name' => 'Class-wise collection', 'name_hi' => 'कक्षावार संग्रह', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 133],
+            ['key' => 'fees.student_ledger', 'module' => 'fees', 'name' => 'Student ledger summary', 'name_hi' => 'विद्यार्थी खाता', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 134],
+            ['key' => 'fees.scholarships', 'module' => 'fees', 'name' => 'Scholarship report', 'name_hi' => 'छात्रवृत्ति रिपोर्ट', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 141],
+            ['key' => 'fees.cash_closing', 'module' => 'fees', 'name' => 'Daily cash closing and reconciliation', 'name_hi' => 'दैनिक नकद मिलान', 'permission_key' => 'reports.financial', 'category' => 'financial', 'sort_order' => 160],
+            ['key' => 'management.approvals_pending', 'module' => 'management', 'name' => 'Pending approvals', 'name_hi' => 'लंबित अनुमोदन', 'permission_key' => 'reports.financial', 'category' => 'management', 'sort_order' => 500],
+            ['key' => 'management.approvals_decided', 'module' => 'management', 'name' => 'Approved and rejected requests', 'name_hi' => 'निर्णय इतिहास', 'permission_key' => 'reports.financial', 'category' => 'management', 'sort_order' => 510],
+            ['key' => 'management.audit_log', 'module' => 'management', 'name' => 'Audit log and user activity', 'name_hi' => 'ऑडिट लॉग', 'permission_key' => 'audit.view', 'category' => 'management', 'sort_order' => 520],
+            ['key' => 'management.export_history', 'module' => 'management', 'name' => 'Data export history', 'name_hi' => 'डेटा निर्यात इतिहास', 'permission_key' => 'audit.view', 'category' => 'management', 'sort_order' => 530],
             ['key' => 'academic.student_strength', 'module' => 'academic', 'name' => 'Student strength by class', 'name_hi' => 'कक्षानुसार विद्यार्थी संख्या', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 10],
             ['key' => 'academic.attendance_summary', 'module' => 'academic', 'name' => 'Attendance summary', 'name_hi' => 'उपस्थिति सारांश', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 20],
             ['key' => 'academic.attendance_daily', 'module' => 'academic', 'name' => 'Daily attendance register', 'name_hi' => 'दैनिक उपस्थिति रजिस्टर', 'permission_key' => 'reports.academic', 'category' => 'academic', 'sort_order' => 30],
@@ -85,6 +101,7 @@ class ReportCatalogService
             'financial' => 'Financial',
             'hr' => 'HR & Payroll',
             'communication' => 'Communication',
+            'management' => 'Management',
         ];
     }
 }

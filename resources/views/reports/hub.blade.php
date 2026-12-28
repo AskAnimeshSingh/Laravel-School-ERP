@@ -24,11 +24,15 @@
                             @if ($report->name_hi)
                                 <div class="text-sm text-slate-500">{{ $report->name_hi }}</div>
                             @endif
-                            <div class="mt-2 text-xs font-mono text-violet-700">{{ $report->key }}</div>
                             @if ($report->supports_export)
-                                <div class="mt-4">
-                                    <a href="{{ route('reports.export', $report->key) }}" class="erp-btn-secondary erp-btn-sm">Export CSV</a>
-                                </div>
+                                <form method="GET" action="{{ route('reports.export', $report->key) }}" class="mt-4 space-y-2">
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <input type="date" name="from" class="erp-input text-xs" aria-label="From date">
+                                        <input type="date" name="to" class="erp-input text-xs" aria-label="To date">
+                                    </div>
+                                    <button name="format" value="csv" class="erp-btn-secondary erp-btn-sm">Excel (CSV)</button>
+                                    <button name="format" value="print" class="erp-btn-secondary erp-btn-sm" formtarget="_blank">Print / PDF</button>
+                                </form>
                             @endif
                         </div>
                     @endforeach

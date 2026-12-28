@@ -25,9 +25,13 @@ class TimetableService
             ->where('period_number', $period)
             ->first();
 
+        if ($existing && ! $slotId && empty($data['replace'])) {
+            throw new RuntimeException('That period is already filled. Tick "replace" to overwrite it.');
+        }
+
         $ignoreId = $slotId ?? $existing?->id;
 
-        $this->detectConflict($teacherId, $sectionId, $day, $period, $ignoreId);
+        $this->detectConflict($teacherId, $sectionId, $day, $period, $ignoreId, (int) $data['academic_session_id']);
 
         $payload = [
             'academic_session_id' => (int) $data['academic_session_id'],
@@ -59,7 +63,7 @@ class TimetableService
         );
     }
 
-    public function detectConflict(?int $teacherId, int $sectionId, int $day, int $period, ?int $ignoreSlotId = null): void
+    public function detectConflict(?int $teacherId, int $sectionId, int $day, int $period, ?int $ignoreSlotId = null, ?int $sessionId = null): void
     {
         $sectionConflict = TimetableSlot::query()
             ->when($ignoreSlotId, fn ($q) => $q->where('id', '!=', $ignoreSlotId))
@@ -79,6 +83,7 @@ class TimetableService
         $teacherConflict = TimetableSlot::query()
             ->when($ignoreSlotId, fn ($q) => $q->where('id', '!=', $ignoreSlotId))
             ->where('teacher_id', $teacherId)
+            ->when($sessionId, fn ($q) => $q->where('academic_session_id', $sessionId))
             ->where('day_of_week', $day)
             ->where('period_number', $period)
             ->exists();

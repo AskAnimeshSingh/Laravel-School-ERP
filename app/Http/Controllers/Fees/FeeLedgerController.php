@@ -13,6 +13,8 @@ class FeeLedgerController extends Controller
 {
     public function show(Request $request, Student $student, FeeLedgerService $ledger): View
     {
+        abort_unless($request->user()->hasAnyPermission('fees.ledger.view', 'fees.collect'), 403);
+
         $sessionId = $this->sessionId($request);
         $student->load(['schoolClass', 'section']);
 

@@ -99,6 +99,32 @@ class Student extends Model
         return $this->hasMany(StudentCorrectionRequest::class);
     }
 
+    /**
+     * Places the student in a class for a session and keeps one enrollment row per session,
+     * so earlier years stay as they were.
+     */
+    public function enroll(int $sessionId, int $classId, ?int $sectionId): void
+    {
+        $this->enrollments()
+            ->where('status', 'active')
+            ->where('academic_session_id', '!=', $sessionId)
+            ->update(['status' => 'completed']);
+
+        $enrollment = $this->enrollments()->firstOrNew(['academic_session_id' => $sessionId]);
+        $enrollment->fill([
+            'school_class_id' => $classId,
+            'section_id' => $sectionId,
+            'status' => 'active',
+            'enrolled_on' => $enrollment->enrolled_on ?? now('Asia/Kolkata')->toDateString(),
+        ])->save();
+
+        $this->forceFill([
+            'academic_session_id' => $sessionId,
+            'school_class_id' => $classId,
+            'section_id' => $sectionId,
+        ])->save();
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('status', 'active');

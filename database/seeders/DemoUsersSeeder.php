@@ -11,6 +11,11 @@ class DemoUsersSeeder extends Seeder
 {
     public function run(): void
     {
+        // These accounts share a known password, so they are never created on a live site.
+        if (app()->isProduction()) {
+            return;
+        }
+
         $password = Hash::make('password');
 
         $users = [
@@ -27,7 +32,7 @@ class DemoUsersSeeder extends Seeder
         foreach ($users as $row) {
             $roleId = Role::query()->where('code', $row['role'])->value('id');
 
-            User::query()->updateOrCreate(
+            User::query()->firstOrCreate(
                 ['email' => $row['email']],
                 [
                     'name' => $row['name'],

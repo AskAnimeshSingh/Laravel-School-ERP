@@ -4,10 +4,12 @@ namespace App\Services\Staff;
 
 use App\Models\PayrollRun;
 use App\Models\Payslip;
+use App\Models\SalaryStructure;
 use App\Models\Staff;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Support\Money;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
@@ -32,7 +34,32 @@ class PayrollService
             throw new RuntimeException('Payroll for this month has already been processed.');
         }
 
-        return DB::transaction(function () use ($year, $month, $actor, $existing): PayrollRun {
+        $periodEnd = Carbon::create($year, $month, 1)->endOfMonth()->toDateString();
+        if (Carbon::create($year, $month, 1)->isAfter(now('Asia/Kolkata'))) {
+            throw new RuntimeException('Payroll cannot be run for a future month.');
+        }
+
+        // The structure in force at the end of the month being paid.
+        $structures = SalaryStructure::query()
+            ->whereDate('effective_from', '<=', $periodEnd)
+            ->orderBy('effective_from')
+            ->orderBy('id')
+            ->get()
+            ->keyBy('staff_id');
+
+        // A scheduled revision becomes the current one once its date has passed.
+        $structures
+            ->filter(fn (SalaryStructure $s): bool => $s->status === SalaryStructure::STATUS_SCHEDULED && $s->effective_from->toDateString() <= now('Asia/Kolkata')->toDateString())
+            ->each(function (SalaryStructure $s): void {
+                SalaryStructure::query()->where('staff_id', $s->staff_id)->where('status', SalaryStructure::STATUS_ACTIVE)->update(['status' => SalaryStructure::STATUS_ARCHIVED]);
+                $s->update(['status' => SalaryStructure::STATUS_ACTIVE]);
+            });
+
+        if ($structures->isEmpty()) {
+            throw new RuntimeException('No salary is set for this month, so there is nothing to run.');
+        }
+
+        return DB::transaction(function () use ($year, $month, $actor, $existing, $structures): PayrollRun {
             $run = $existing ?? PayrollRun::query()->create([
                 'year' => $year,
                 'month' => $month,
@@ -43,11 +70,7 @@ class PayrollService
                 $run->payslips()->delete();
             }
 
-            $staffList = Staff::query()
-                ->appointed()
-                ->with('activeSalaryStructure')
-                ->get()
-                ->filter(fn (Staff $staff): bool => $staff->activeSalaryStructure !== null);
+            $staffList = Staff::query()->appointed()->whereIn('id', $structures->keys())->get();
 
             $totalGross = 0.0;
             $totalNet = 0.0;
@@ -58,10 +81,7 @@ class PayrollService
             File::ensureDirectoryExists($absoluteDir);
 
             foreach ($staffList as $staff) {
-                $structure = $staff->activeSalaryStructure;
-                if (! $structure) {
-                    continue;
-                }
+                $structure = $structures[$staff->id];
 
                 $filename = $this->payslipFilename($staff);
                 $htmlPath = $relativeDir.'/'.$filename;

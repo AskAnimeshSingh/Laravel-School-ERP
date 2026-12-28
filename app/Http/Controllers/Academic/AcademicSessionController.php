@@ -49,8 +49,37 @@ class AcademicSessionController extends Controller
         return back()->with('success', 'Academic session created.');
     }
 
+    public function close(Request $request, AcademicSession $session, AuditLogger $auditLogger): RedirectResponse
+    {
+        abort_unless($request->user()->isManagement() || $request->user()->hasRole('principal'), 403);
+
+        if ($session->is_current) {
+            return back()->with('error', 'Make another session current before closing this one.');
+        }
+
+        $session->update(['status' => 'closed', 'closed_at' => now(), 'closed_by' => $request->user()->id]);
+        $auditLogger->log('academic', 'session.close', $session);
+
+        return back()->with('success', 'Session closed. Its records are now read-only.');
+    }
+
+    public function reopen(Request $request, AcademicSession $session, AuditLogger $auditLogger): RedirectResponse
+    {
+        abort_unless($request->user()->isManagement(), 403);
+        $reason = $request->validate(['reason' => ['required', 'string', 'max:255']])['reason'];
+
+        $session->update(['status' => 'active', 'closed_at' => null, 'closed_by' => null]);
+        $auditLogger->log('academic', 'session.reopen', $session, null, null, $reason);
+
+        return back()->with('success', 'Session reopened.');
+    }
+
     public function makeCurrent(AcademicSession $session, AuditLogger $auditLogger): RedirectResponse
     {
+        if ($session->closed_at) {
+            return back()->with('error', 'Reopen the session before making it current.');
+        }
+
         DB::transaction(function () use ($session, $auditLogger): void {
             AcademicSession::query()->where('is_current', true)->update(['is_current' => false]);
             $session->update(['is_current' => true, 'status' => 'active']);

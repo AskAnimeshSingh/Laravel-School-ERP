@@ -121,7 +121,7 @@ class EnquiryApplicationService
 
     public function saveStep(Enquiry $enquiry, int $step, Request $request, User $actor): Enquiry
     {
-        abort_unless($enquiry->canEditApplication() || $step <= max($enquiry->application_step, 1), 403);
+        abort_unless($enquiry->canEditApplication(), 403, 'This application has been submitted and can no longer be edited.');
 
         $data = $request->validate($this->rulesForStep($step));
 
@@ -191,9 +191,20 @@ class EnquiryApplicationService
 
     public function submitApplication(Enquiry $enquiry, User $actor, bool $forceCreate = false): Enquiry
     {
-        if ($enquiry->application_step < 5) {
+        abort_unless($enquiry->canEditApplication(), 403, 'This application has already been submitted.');
+
+        $missing = array_keys(array_filter([
+            'date of birth' => blank($enquiry->date_of_birth),
+            'gender' => blank($enquiry->gender),
+            'guardian name' => blank($enquiry->guardian_name),
+            'guardian mobile' => blank($enquiry->guardian_mobile),
+            'class' => blank($enquiry->school_class_id),
+            'birth certificate' => ! $enquiry->documents()->where('doc_type', 'birth_certificate')->exists(),
+        ]));
+
+        if ($enquiry->application_step < 5 || $missing !== []) {
             throw ValidationException::withMessages([
-                'confirm_submit' => 'Complete all wizard steps before submitting.',
+                'confirm_submit' => 'Complete all wizard steps before submitting.'.($missing ? ' Missing: '.implode(', ', $missing).'.' : ''),
             ]);
         }
 
@@ -295,13 +306,14 @@ class EnquiryApplicationService
 
     public function approve(Enquiry $enquiry, User $actor, ?string $notes = null): Enquiry
     {
-        abort_unless(in_array($enquiry->workflow_stage, [
-            Enquiry::STAGE_PRINCIPAL_REVIEW,
-            Enquiry::STAGE_WAITING_LIST,
-            Enquiry::STAGE_APPLICATION_SUBMITTED,
-            Enquiry::STAGE_OFFICE_CHECKED,
-            Enquiry::STAGE_DOCUMENTS_VERIFIED,
-        ], true) || $enquiry->status === Enquiry::STATUS_UNDER_REVIEW, 422);
+        $stages = [Enquiry::STAGE_DOCUMENTS_VERIFIED, Enquiry::STAGE_PRINCIPAL_REVIEW, Enquiry::STAGE_WAITING_LIST];
+
+        // Management may take an exceptional admission ahead of the office checks.
+        if ($actor->isManagement()) {
+            $stages = [...$stages, Enquiry::STAGE_APPLICATION_SUBMITTED, Enquiry::STAGE_OFFICE_CHECKED];
+        }
+
+        abort_unless(in_array($enquiry->workflow_stage, $stages, true), 422, 'The documents must be verified before this application can be approved.');
 
         $enquiry->forceFill([
             'workflow_stage' => Enquiry::STAGE_APPROVED,
@@ -318,6 +330,8 @@ class EnquiryApplicationService
 
     public function reject(Enquiry $enquiry, User $actor, string $reason): Enquiry
     {
+        abort_if($enquiry->student_id !== null || in_array($enquiry->workflow_stage, [Enquiry::STAGE_ADMITTED, Enquiry::STAGE_REJECTED], true), 422, 'This application is already closed.');
+
         $enquiry->forceFill([
             'workflow_stage' => Enquiry::STAGE_REJECTED,
             'status' => Enquiry::statusForStage(Enquiry::STAGE_REJECTED),
@@ -336,6 +350,8 @@ class EnquiryApplicationService
      */
     public function admit(Enquiry $enquiry, array $payload, User $actor): Student
     {
+        abort_unless($enquiry->canAdmit(), 422, 'Only an approved application can be admitted, and only once.');
+
         return DB::transaction(function () use ($enquiry, $payload, $actor): Student {
             $payload = array_merge($this->enquiryToAdmissionPayload($enquiry), $payload);
 

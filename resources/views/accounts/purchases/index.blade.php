@@ -6,6 +6,7 @@
     <x-page-hero title="Purchase requests" subtitle="Draft → approval → PO">
         <x-slot:actions>
             <a href="{{ route('accounts.index') }}" class="erp-btn-secondary erp-btn-sm">Accounts</a>
+            <a href="{{ route('accounts.vendors.index') }}" class="erp-btn-secondary erp-btn-sm">Vendors</a>
             <a href="{{ route('accounts.purchases.create') }}" class="erp-btn-primary erp-btn-sm">+ New</a>
         </x-slot:actions>
     </x-page-hero>

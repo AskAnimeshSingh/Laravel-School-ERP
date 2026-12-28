@@ -7,6 +7,7 @@ use App\Models\AttendanceCorrection;
 use App\Models\Section;
 use App\Models\Student;
 use App\Models\StudentAttendance;
+use App\Models\TeacherAllocation;
 use App\Models\User;
 use Database\Seeders\AcademicStructureSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -50,6 +51,13 @@ class AttendanceCorrectionTest extends TestCase
             'marked_by' => $teacher->id,
             'submitted_at' => now(),
             'locked_at' => now(),
+        ]);
+
+        TeacherAllocation::query()->create([
+            'user_id' => $teacher->id,
+            'academic_session_id' => $sessionId,
+            'school_class_id' => $section->school_class_id,
+            'section_id' => $section->id,
         ]);
 
         $this->actingAs($teacher)

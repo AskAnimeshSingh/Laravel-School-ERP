@@ -110,12 +110,24 @@
         @endcan
     @endif
 
+    @if (session('temporary_password'))
+        <div class="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm" role="alert">
+            Temporary password: <code class="select-all text-base font-bold">{{ session('temporary_password') }}</code> — shown once. The parent must change it at first sign-in.
+        </div>
+    @endif
+
     @if ($tab === 'guardians')
         <section class="erp-card space-y-2 p-4 text-sm">
             @forelse ($student->guardians as $guardian)
                 <div class="rounded-lg border border-slate-100 px-3 py-2">
                     <div class="font-medium">{{ $guardian->name }} ({{ $guardian->relation }}) @if($guardian->pivot->is_primary)<span class="text-xs text-emerald-700">primary</span>@endif</div>
                     <div class="text-xs text-slate-500">Mobile: {{ $guardian->mobile }} · Email: {{ $guardian->email ?: '—' }}</div>
+                    @can('students.update')
+                        <form method="POST" action="{{ route('students.guardians.login', [$student, $guardian]) }}" class="mt-2">
+                            @csrf
+                            <button class="erp-btn-secondary erp-btn-sm">{{ $guardian->user ? 'Reset parent password ('.$guardian->user->email.')' : 'Create parent sign-in' }}</button>
+                        </form>
+                    @endcan
                 </div>
             @empty
                 <p class="text-slate-500">No guardians linked.</p>

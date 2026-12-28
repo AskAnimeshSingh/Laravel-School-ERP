@@ -8,6 +8,7 @@ use App\Models\SalaryStructure;
 use App\Models\Staff;
 use App\Models\StaffDocument;
 use App\Models\User;
+use App\Services\AccountService;
 use App\Services\ApprovalEngine;
 use App\Services\AuditLogger;
 use App\Services\PublicUploadService;
@@ -233,6 +234,11 @@ class StaffService
         $staff->status = Staff::STATUS_ARCHIVED;
         $staff->archived_at = now();
         $staff->save();
+
+        if ($staff->user) {
+            $staff->user->forceFill(['is_active' => false])->save();
+            app(AccountService::class)->endSessions($staff->user);
+        }
 
         $this->auditLogger->log('staff', 'archive', $staff, null, [], null, $staff->employee_code);
 

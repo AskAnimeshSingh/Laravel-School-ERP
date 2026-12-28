@@ -8,6 +8,8 @@ use App\Models\Refund;
 use App\Models\User;
 use App\Services\ApprovalEngine;
 use App\Services\AuditLogger;
+use App\Services\Notifier;
+use App\Services\NumberSequence;
 use App\Services\SettingsService;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -59,8 +61,18 @@ class RefundService
             throw new RuntimeException('An open refund already exists for this payment.');
         }
 
+        $alreadyRefunded = (float) Refund::query()
+            ->where('fee_payment_id', $payment->id)
+            ->whereNotIn('status', [Refund::STATUS_REJECTED, Refund::STATUS_CANCELLED])
+            ->sum('amount');
+
+        if ($amount > round((float) $payment->amount - $alreadyRefunded, 2) + 0.009) {
+            throw new RuntimeException('Only '.number_format((float) $payment->amount - $alreadyRefunded, 2).' of this payment is still refundable.');
+        }
+
         $threshold = (float) $this->settings->get('finance', 'dual_approval_threshold', 10000);
-        $requiresDual = (bool) ($data['requires_dual_approval'] ?? false) || $amount >= $threshold;
+        // Splitting a refund into parts must not get it under the two-signature limit.
+        $requiresDual = (bool) ($data['requires_dual_approval'] ?? false) || ($amount + $alreadyRefunded) >= $threshold;
 
         return DB::transaction(function () use ($data, $actor, $payment, $amount, $type, $requiresDual): ApprovalRequest {
             $refund = Refund::query()->create([
@@ -146,7 +158,12 @@ class RefundService
             $refund = $this->resolveRefund($approval);
 
             return $this->approvals->execute($approval, $actor, $note ?? $reference, function (ApprovalRequest $request) use ($reference, $actor, $refund): void {
-                $payment = FeePayment::query()->findOrFail((int) $request->payload['fee_payment_id']);
+                $payment = FeePayment::query()->lockForUpdate()->findOrFail((int) $request->payload['fee_payment_id']);
+                if (! $payment->isPosted()) {
+                    throw new RuntimeException('The original payment was reversed, so it cannot be refunded.');
+                }
+
+                $this->returnToLedger($payment, (float) $request->amount);
                 $payload = $request->payload;
                 $payload['executed_reference'] = $reference;
                 $payload['executed_by'] = $actor->id;
@@ -166,8 +183,7 @@ class RefundService
                     $refund->save();
                 }
 
-                $payment->notes = trim(($payment->notes ? $payment->notes.' | ' : '').'Refund executed ref '.$reference);
-                $payment->save();
+                app(Notifier::class)->guardiansOf([$payment->student_id], 'Refund paid', 'A refund has been recorded on the fee ledger.', 'fees.refund');
 
                 $this->auditLogger->log('fees', 'refund.execute', $payment, null, [
                     'refund_amount' => $request->amount,
@@ -192,11 +208,32 @@ class RefundService
         return $result;
     }
 
+    /**
+     * Money handed back is no longer paid, so the invoices it settled are due again.
+     * The payment and its allocations stay exactly as recorded.
+     */
+    private function returnToLedger(FeePayment $payment, float $amount): void
+    {
+        $remaining = $amount;
+
+        foreach ($payment->allocations()->with('feeInvoice')->orderByDesc('id')->get() as $allocation) {
+            $invoice = $allocation->feeInvoice;
+            if (! $invoice || $remaining <= 0) {
+                continue;
+            }
+
+            $back = min($remaining, (float) $allocation->amount, (float) $invoice->paid_amount);
+            $invoice->paid_amount = round((float) $invoice->paid_amount - $back, 2);
+            $invoice->recalculate();
+            $remaining = round($remaining - $back, 2);
+        }
+    }
+
     private function nextRefundReceiptNo(): string
     {
         $short = $this->settings->get('identity', 'short_name', 'MAPMV') ?: 'MAPMV';
         $year = now('Asia/Kolkata')->format('Y');
-        $count = Refund::query()->whereNotNull('refund_receipt_no')->count() + 1;
+        $count = NumberSequence::next('refund', Refund::query()->whereNotNull('refund_receipt_no')->count());
 
         return sprintf('RFD/%s-%s/%05d', $short, $year, $count);
     }

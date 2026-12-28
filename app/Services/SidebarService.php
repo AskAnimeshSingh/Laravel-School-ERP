@@ -20,6 +20,10 @@ class SidebarService
     {
         $locale ??= $user->locale ?: app()->getLocale();
         $roleCode = $user->role?->code ?? 'guest';
+        if ($user->hasRole('parent', 'student')) {
+            return $this->markActive($this->portalMenu($locale));
+        }
+
         $version = Cache::get(self::CACHE_VERSION_KEY, 1);
         $cacheKey = "sidebar:{$roleCode}:{$locale}:u{$user->id}:v{$version}";
 
@@ -35,6 +39,36 @@ class SidebarService
         });
 
         return $this->markActive($tree);
+    }
+
+    /**
+     * Parents and students have a fixed menu of their own.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function portalMenu(string $locale): array
+    {
+        $items = [
+            ['portal.home', 'Home', 'मुख्य पृष्ठ', 'home'],
+            ['portal.attendance', 'Attendance', 'उपस्थिति', 'calendar'],
+            ['portal.fees', 'Fees', 'शुल्क', 'rupee'],
+            ['portal.results', 'Report cards', 'परीक्षा परिणाम', 'book'],
+            ['portal.homework', 'Homework', 'गृहकार्य', 'layers'],
+            ['portal.timetable', 'Timetable', 'समय सारणी', 'calendar'],
+            ['communication.notices.index', 'Notices', 'सूचनाएँ', 'inbox'],
+            ['portal.requests', 'Leave & corrections', 'अवकाश और सुधार', 'check'],
+            ['communication.complaints.index', 'Complaints', 'शिकायतें', 'inbox'],
+        ];
+
+        return array_values(array_map(fn (array $item): array => [
+            'key' => $item[0],
+            'label' => $locale === 'hi' ? $item[2] : $item[1],
+            'icon' => $item[3],
+            'route' => $item[0],
+            'url' => null,
+            'href' => route($item[0]),
+            'children' => [],
+        ], array_filter($items, fn (array $item): bool => Route::has($item[0]))));
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Models\StaffAttendance;
 use App\Models\User;
 use App\Services\ApprovalEngine;
 use App\Services\AuditLogger;
+use App\Services\Notifier;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -37,7 +38,17 @@ class LeaveService
             throw new RuntimeException('End date cannot be before start date.');
         }
 
-        $days = $start->diffInDays($end) + 1;
+        $days = (int) $start->diffInDays($end) + 1;
+
+        $overlaps = LeaveRequest::query()
+            ->where('staff_id', $staff->id)
+            ->whereIn('status', [LeaveRequest::STATUS_PENDING, LeaveRequest::STATUS_APPROVED])
+            ->whereDate('starts_on', '<=', $end->toDateString())
+            ->whereDate('ends_on', '>=', $start->toDateString())
+            ->exists();
+        if ($overlaps) {
+            throw new RuntimeException('Leave has already been requested for some of these dates.');
+        }
 
         return DB::transaction(function () use ($staff, $type, $startsOn, $endsOn, $reason, $actor, $days): LeaveRequest {
             $leave = LeaveRequest::query()->create([
@@ -110,6 +121,7 @@ class LeaveService
 
             $this->incrementLeaveBalance($staff, $leave);
             $this->markAttendancesAsLeave($staff, $leave);
+            app(Notifier::class)->users($staff->user, 'Leave approved', $leave->starts_on->format('d-m-Y').' to '.$leave->ends_on->format('d-m-Y'), 'leave.decided');
 
             return $result;
         });
@@ -127,6 +139,7 @@ class LeaveService
             $leave->approved_by = $actor->id;
             $leave->decided_at = now();
             $leave->save();
+            app(Notifier::class)->users($leave->staff?->user, 'Leave not approved', $note ?: 'Please speak to the principal.', 'leave.decided');
 
             return $result;
         });
@@ -178,6 +191,10 @@ class LeaveService
                 ->where('staff_id', $staff->id)
                 ->whereDate('attendance_date', $date)
                 ->first();
+
+            if ($existing && $existing->status !== StaffAttendance::STATUS_LEAVE) {
+                $existing->update(['status' => StaffAttendance::STATUS_LEAVE, 'remarks' => 'Approved leave #'.$leave->id]);
+            }
 
             if (! $existing) {
                 StaffAttendance::query()->create([

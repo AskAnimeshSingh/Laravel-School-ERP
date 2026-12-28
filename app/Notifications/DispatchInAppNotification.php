@@ -3,10 +3,9 @@
 namespace App\Notifications;
 
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
 
-class DispatchInAppNotification extends Notification implements ShouldQueue
+class DispatchInAppNotification extends Notification
 {
     use Queueable;
 

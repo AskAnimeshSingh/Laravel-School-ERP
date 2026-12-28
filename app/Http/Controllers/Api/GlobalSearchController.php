@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Student;
+use App\Services\AccessScope;
 use App\Services\SidebarService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,7 +31,7 @@ class GlobalSearchController extends Controller
         }
 
         if ($request->user()->hasAnyPermission('students.view', 'admissions.view')) {
-            Student::query()
+            app(AccessScope::class)->students(Student::query(), $request->user())
                 ->where(function ($query) use ($q): void {
                     $query->where('admission_no', 'like', "%{$q}%")
                         ->orWhere('first_name', 'like', "%{$q}%")

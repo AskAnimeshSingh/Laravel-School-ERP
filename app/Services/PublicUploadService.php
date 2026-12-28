@@ -5,6 +5,7 @@ namespace App\Services;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class PublicUploadService
 {
@@ -20,13 +21,13 @@ class PublicUploadService
         int $maxKb = 5120,
     ): string {
         if ($file->getSize() > $maxKb * 1024) {
-            throw new \InvalidArgumentException("File exceeds {$maxKb} KB limit.");
+            throw ValidationException::withMessages(['file' => "File exceeds {$maxKb} KB limit."]);
         }
 
         $mime = $file->getMimeType() ?: '';
 
         if (! in_array($mime, $allowedMimes, true)) {
-            throw new \InvalidArgumentException('File type is not allowed.');
+            throw ValidationException::withMessages(['file' => 'Only JPG, PNG, WEBP or PDF files are allowed.']);
         }
 
         $directory = trim(str_replace(['..', '\\'], ['', '/'], $directory), '/');
