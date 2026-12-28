@@ -12,6 +12,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
+use RuntimeException;
 
 class AttendanceController extends Controller
 {
@@ -77,13 +78,17 @@ class AttendanceController extends Controller
         $section = Section::query()->findOrFail($data['section_id']);
         $date = Carbon::parse($data['date'], 'Asia/Kolkata');
 
-        $saved = $attendanceService->submitDaily(
-            $section,
-            $date,
-            $data['rows'],
-            $request->user(),
-            (bool) ($data['lock_now'] ?? false),
-        );
+        try {
+            $saved = $attendanceService->submitDaily(
+                $section,
+                $date,
+                $data['rows'],
+                $request->user(),
+                (bool) ($data['lock_now'] ?? false),
+            );
+        } catch (RuntimeException $exception) {
+            return back()->withInput()->with('error', $exception->getMessage());
+        }
 
         return redirect()
             ->route('attendance.index')

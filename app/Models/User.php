@@ -12,7 +12,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Cache;
 
-#[Fillable(['role_id', 'name', 'email', 'phone', 'locale', 'avatar_path', 'is_active', 'password', 'last_login_at'])]
+#[Fillable(['role_id', 'name', 'email', 'phone', 'locale', 'avatar_path', 'is_active', 'password', 'last_login_at', 'must_change_password', 'locked_at', 'failed_logins'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -26,6 +26,8 @@ class User extends Authenticatable
             'last_login_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'must_change_password' => 'boolean',
+            'locked_at' => 'datetime',
         ];
     }
 

@@ -12,10 +12,13 @@ use RuntimeException;
 
 class ReimbursementController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $seesAll = $request->user()->hasAnyPermission('accounts.expense.manage', 'accounts.reimburse.approve');
+
         $reimbursements = Reimbursement::query()
             ->with(['claimant', 'approvalRequest'])
+            ->when(! $seesAll, fn ($q) => $q->where('claimant_id', $request->user()->id))
             ->latest()
             ->paginate(25);
 
@@ -36,7 +39,7 @@ class ReimbursementController extends Controller
             'category' => ['nullable', 'string', 'max:40'],
             'bill_no' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
-            'bill' => ['nullable', 'file', 'max:5120'],
+            'bill' => ['nullable', 'file', 'max:5120', 'mimes:jpg,jpeg,png,webp,pdf'],
         ]);
 
         try {

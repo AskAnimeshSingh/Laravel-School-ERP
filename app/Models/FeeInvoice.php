@@ -79,6 +79,25 @@ class FeeInvoice extends Model
         return $this->hasMany(FeeAdjustment::class);
     }
 
+    /** Re-derives what is still owed and the status from the amounts on the invoice, then saves. */
+    public function recalculate(): void
+    {
+        $this->outstanding_amount = round(
+            (float) $this->original_amount + (float) $this->late_fee_amount - (float) $this->waived_amount - (float) $this->paid_amount,
+            2,
+        );
+
+        if ($this->status !== self::STATUS_CANCELLED) {
+            $this->status = match (true) {
+                (float) $this->outstanding_amount <= 0.009 => self::STATUS_PAID,
+                (float) $this->paid_amount > 0 || (float) $this->waived_amount > 0 => self::STATUS_PARTIAL,
+                default => self::STATUS_OPEN,
+            };
+        }
+
+        $this->save();
+    }
+
     public function outstanding(): float
     {
         return (float) $this->outstanding_amount;

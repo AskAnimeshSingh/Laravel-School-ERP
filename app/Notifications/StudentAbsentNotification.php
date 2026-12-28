@@ -4,11 +4,10 @@ namespace App\Notifications;
 
 use App\Models\Student;
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Carbon;
 
-class StudentAbsentNotification extends Notification implements ShouldQueue
+class StudentAbsentNotification extends Notification
 {
     use Queueable;
 

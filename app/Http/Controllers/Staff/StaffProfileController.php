@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Staff;
 
 use App\Http\Controllers\Controller;
+use App\Models\Role;
 use App\Models\Staff;
+use App\Models\User;
+use App\Services\AccountService;
 use App\Services\AuditLogger;
 use App\Services\Staff\StaffService;
 use Illuminate\Http\RedirectResponse;
@@ -16,6 +19,7 @@ class StaffProfileController extends Controller
     public function index(Request $request): View
     {
         $staff = Staff::query()
+            ->when($request->user()->hasRole('teacher'), fn ($q) => $q->where('user_id', $request->user()->id))
             ->when($request->string('q')->toString(), function ($q, $term): void {
                 $q->where(function ($inner) use ($term): void {
                     $inner->where('employee_code', 'like', "%{$term}%")
@@ -66,6 +70,8 @@ class StaffProfileController extends Controller
 
     public function show(Staff $staff): View
     {
+        abort_if(auth()->user()->hasRole('teacher') && (int) $staff->user_id !== (int) auth()->id(), 403);
+
         $staff->load(['documents', 'approvalRequest', 'activeSalaryStructure', 'leaveBalances', 'user']);
 
         return view('staff.profiles.show', compact('staff'));
@@ -161,6 +167,35 @@ class StaffProfileController extends Controller
         }
 
         return redirect()->route('staff.profiles.index')->with('success', 'Staff archived.');
+    }
+
+    /** Gives an appointed member of staff their own sign-in, or links an existing one. */
+    public function createLogin(Request $request, Staff $staff, AccountService $accounts, AuditLogger $auditLogger): RedirectResponse
+    {
+        abort_unless($staff->status === Staff::STATUS_APPOINTED, 403);
+
+        if ($staff->user_id) {
+            return back()->with('error', 'This person already has a sign-in.');
+        }
+
+        $data = $request->validate([
+            'email' => ['required', 'email', 'max:190', 'unique:users,email'],
+            'role' => ['required', 'in:principal,teacher,accountant,office,it'],
+        ]);
+
+        $user = User::query()->create([
+            'name' => $staff->fullName(),
+            'email' => $data['email'],
+            'phone' => $staff->phone,
+            'role_id' => Role::query()->where('code', $data['role'])->value('id'),
+            'password' => str()->random(40),
+            'is_active' => true,
+            'locale' => 'en',
+        ]);
+        $staff->update(['user_id' => $user->id]);
+        $auditLogger->log('users', 'create', $user, null, ['staff_id' => $staff->id, 'role' => $data['role']]);
+
+        return back()->with('success', 'Sign-in created for '.$user->email)->with('temporary_password', $accounts->issueTemporaryPassword($user));
     }
 
     public function storeDocument(Request $request, Staff $staff, StaffService $staffService): RedirectResponse

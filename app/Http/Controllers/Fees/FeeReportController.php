@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Fees;
 
 use App\Http\Controllers\Controller;
 use App\Models\AcademicSession;
+use App\Services\AuditLogger;
 use App\Services\FeeCollectionService;
 use App\Services\FeeLedgerService;
+use App\Services\Reports\ExportAuditService;
+use App\Support\Csv;
 use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -53,24 +56,17 @@ class FeeReportController extends Controller
         $rows = $ledger->defaulters($sessionId);
         $filename = 'fee-defaulters-'.now('Asia/Kolkata')->format('Ymd-His').'.csv';
 
-        return response()->streamDownload(function () use ($rows): void {
-            $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Admission', 'Student', 'Class', 'Section', 'Outstanding', 'Max overdue days']);
+        app(ExportAuditService::class)->log('fees', 'fees.defaulters', 'csv', $rows->count(), $request->user(), ['session_id' => $sessionId]);
+        app(AuditLogger::class)->log('reports', 'export', null, null, ['report' => 'fees.defaulters', 'rows' => $rows->count()]);
 
-            foreach ($rows as $row) {
-                $student = $row['student'];
-                fputcsv($handle, [
-                    $student->admission_no,
-                    $student->fullName(),
-                    $student->schoolClass?->name,
-                    $student->section?->name,
-                    Money::format($row['outstanding']),
-                    $row['overdue_days'],
-                ]);
-            }
-
-            fclose($handle);
-        }, $filename, ['Content-Type' => 'text/csv']);
+        return Csv::download($filename, ['Admission', 'Student', 'Class', 'Section', 'Outstanding', 'Max overdue days'], $rows->map(fn (array $row): array => [
+            $row['student']->admission_no,
+            $row['student']->fullName(),
+            $row['student']->schoolClass?->name,
+            $row['student']->section?->name,
+            Money::format($row['outstanding'], false),
+            $row['overdue_days'],
+        ]));
     }
 
     public function closeDay(Request $request, FeeCollectionService $collections): RedirectResponse
@@ -80,7 +76,7 @@ class FeeReportController extends Controller
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $day = $data['closing_date']
+        $day = ($data['closing_date'] ?? null)
             ? Carbon::parse($data['closing_date'], 'Asia/Kolkata')->toDateString()
             : now('Asia/Kolkata')->toDateString();
 

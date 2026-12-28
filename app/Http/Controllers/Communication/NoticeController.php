@@ -17,7 +17,7 @@ class NoticeController extends Controller
         $publishedOnly = ! $request->user()->hasPermission('communication.notice.manage') && ! $request->user()->isManagement();
 
         return view('communication.notices.index', [
-            'notices' => $notices->listForAudience($publishedOnly),
+            'notices' => $notices->listForAudience($publishedOnly, $request->user()),
             'canManage' => $request->user()->hasPermission('communication.notice.manage') || $request->user()->isManagement(),
         ]);
     }

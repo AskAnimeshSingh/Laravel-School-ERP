@@ -5,6 +5,9 @@
 @section('content')
     <x-page-hero title="Students" subtitle="Admitted students only · permanent admission numbers · not the enquiry list">
         <x-slot:actions>
+            @canany(['students.update', 'admissions.approve'])
+                <a href="{{ route('students.corrections.index') }}" class="erp-btn-secondary erp-btn-sm">Correction requests</a>
+            @endcanany
             @canany(['students.create', 'admissions.approve'])
                 <a href="{{ route('students.create') }}" class="erp-btn-primary erp-btn-sm">+ Direct admission</a>
             @endcanany

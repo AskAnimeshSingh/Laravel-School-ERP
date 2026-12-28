@@ -33,12 +33,12 @@ class NoticeService
     /**
      * @return Collection<int, Notice>
      */
-    public function listForAudience(bool $publishedOnly = false): Collection
+    public function listForAudience(bool $publishedOnly = false, ?User $viewer = null): Collection
     {
         $query = Notice::query()->with('creator')->orderByDesc('created_at');
 
         if ($publishedOnly) {
-            $query->where('status', Notice::STATUS_PUBLISHED);
+            $query->live()->forAudience($viewer);
         }
 
         return $query->get();
@@ -55,6 +55,9 @@ class NoticeService
 
         User::query()
             ->where('is_active', true)
+            ->when($notice->audience === 'staff', fn ($q) => $q->whereDoesntHave('role', fn ($r) => $r->whereIn('code', ['parent', 'student'])))
+            ->when($notice->audience === 'parents', fn ($q) => $q->whereHas('role', fn ($r) => $r->where('code', 'parent')))
+            ->when($notice->audience === 'students', fn ($q) => $q->whereHas('role', fn ($r) => $r->where('code', 'student')))
             ->chunkById(100, function ($users) use ($notice, $excerpt): void {
                 foreach ($users as $user) {
                     $this->dispatches->dispatch(

@@ -64,6 +64,14 @@
         </script>
 
         <div class="border-t border-white/10 px-3 py-3 text-xs text-slate-400">
+            <div class="mb-2 flex gap-2 sm:hidden">
+                <form method="POST" action="{{ route('locale.switch') }}" class="flex-1">
+                    @csrf
+                    <button name="locale" value="{{ app()->getLocale() === 'hi' ? 'en' : 'hi' }}" class="erp-btn erp-btn-ghost erp-btn-sm w-full border-white/20 text-slate-200">{{ app()->getLocale() === 'hi' ? 'English' : 'हिन्दी' }}</button>
+                </form>
+                <a href="{{ route('password.edit') }}" class="erp-btn erp-btn-ghost erp-btn-sm flex-1 border-white/20 text-slate-200">{{ __('Password') }}</a>
+            </div>
+            @unless (auth()->user()->hasRole('parent', 'student'))
             <div class="sidebar-footer-text">WhatsApp Bridge ·
                 @if (($whatsappBridgeStatus ?? 'NOT LINKED') === 'LIVE')
                     <span class="text-emerald-300">LIVE</span>
@@ -71,8 +79,9 @@
                     <span class="text-rose-300">NOT LINKED</span>
                 @endif
             </div>
+            @endunless
             <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm mt-2 hidden w-full border-white/20 text-slate-200 lg:inline-flex" data-sidebar-toggle>
-                <span data-sidebar-toggle-label>Collapse</span>
+                <span data-sidebar-toggle-label>{{ __('Collapse') }}</span>
             </button>
         </div>
     </aside>
@@ -85,8 +94,8 @@
                 </button>
                 <button type="button" class="erp-btn-secondary erp-btn-sm hidden shrink-0 lg:inline-flex" data-sidebar-toggle title="Collapse sidebar">☰</button>
 
-                <div class="erp-topbar-search">
-                    <input data-global-search type="search" class="erp-input" placeholder="Search… Ctrl+/">
+                <div class="erp-topbar-search {{ auth()->user()->hasRole('parent', 'student') ? 'invisible' : '' }}">
+                    <input data-global-search type="search" class="erp-input" placeholder="{{ __('Search… Ctrl+/') }}">
                     <div data-search-results class="absolute left-0 right-0 z-30 mt-1 hidden max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl"></div>
                 </div>
 
@@ -102,6 +111,11 @@
 
                     <span class="hidden rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold tracking-wide text-emerald-700 shadow-sm md:inline">LIVE</span>
                 </div>
+
+                <form method="POST" action="{{ route('locale.switch') }}" class="hidden shrink-0 sm:block">
+                    @csrf
+                    <button name="locale" value="{{ app()->getLocale() === 'hi' ? 'en' : 'hi' }}" class="erp-icon-btn text-xs font-bold" title="{{ app()->getLocale() === 'hi' ? 'English' : 'हिन्दी' }}" aria-label="Change language">{{ app()->getLocale() === 'hi' ? 'EN' : 'हि' }}</button>
+                </form>
 
                 <a href="{{ route('notifications.index') }}" class="erp-icon-btn" title="Notifications" aria-label="Notifications">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
@@ -120,15 +134,19 @@
                     </div>
                 </div>
 
+                <a href="{{ route('password.edit') }}" class="erp-icon-btn !hidden sm:!flex" title="Change password" aria-label="Change password">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                </a>
+
                 <form method="POST" action="{{ route('logout') }}" class="shrink-0">
                     @csrf
-                    <button class="erp-btn-secondary erp-btn-sm">Logout</button>
+                    <button class="erp-btn-secondary erp-btn-sm">{{ __('Logout') }}</button>
                 </form>
             </div>
 
             @if (($academicSessions ?? collect())->isNotEmpty())
                 <div class="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-2 md:hidden">
-                    <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">Academic session</span>
+                    <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ __('Academic session') }}</span>
                     <x-session-switcher :sessions="$academicSessions" :current="$currentAcademicSession ?? null" />
                 </div>
             @endif
@@ -138,6 +156,12 @@
             @if (session('success'))
                 <div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 shadow-sm">
                     {{ session('success') }}
+                </div>
+            @endif
+
+            @if (session('error'))
+                <div class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-sm" role="alert">
+                    {{ session('error') }}
                 </div>
             @endif
 

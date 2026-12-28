@@ -15,9 +15,18 @@ DirectoryIndex index.php
     RewriteRule ^(app|bootstrap|config|database|node_modules|resources|routes|storage|tests|vendor)/ - [F,L]
     RewriteRule ^(artisan|boost\.json|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|vite\.config\.js)$ - [F,L]
 
+    # Never serve notes, specs, dumps or logs that sit beside index.php
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^[^/]+\.(md|pdf|txt|sql|log|zip|sqlite|bak|sh|yml|yaml)$ - [F,L]
+
     # Serve public assets from /public while keeping root index.php
     RewriteRule ^build/(.*)$ public/build/$1 [L]
-    RewriteRule ^uploads/(.*)$ public/uploads/$1 [L]
+    RewriteCond %{THE_REQUEST} \s[^?\s]*/public/uploads/(?!website/|school/) [NC]
+    RewriteRule ^ - [F,L]
+
+    # Only website images and the school logo are public; other uploads go through Laravel
+    RewriteRule ^uploads/((website|school)/.*)$ public/uploads/$1 [L]
+    RewriteRule ^uploads/ index.php [L]
     RewriteRule ^icons/(.*)$ public/icons/$1 [L]
     RewriteRule ^favicon\.ico$ public/favicon.ico [L]
     RewriteRule ^offline\.html$ public/offline.html [L]

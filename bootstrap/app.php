@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureAccount;
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\SetAcademicSession;
 use Illuminate\Foundation\Application;
@@ -20,6 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->appendToGroup('web', [
             SetAcademicSession::class,
+            EnsureAccount::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -33,6 +33,10 @@ class ApprovalRequest extends Model
 
     public const TYPE_REFUND = 'refund';
 
+    public const TYPE_PAYMENT_REVERSAL = 'payment_reversal';
+
+    public const TYPE_RESULT_CORRECTION = 'result_correction';
+
     public const TYPE_REIMBURSEMENT = 'reimbursement';
 
     public const TYPE_PURCHASE = 'purchase';
@@ -68,6 +72,8 @@ class ApprovalRequest extends Model
     public const STATUS_CANCELLED = 'cancelled';
 
     public const STATUS_PENDING = 'pending';
+
+    public const STATUS_RETURNED = 'returned';
 
     protected function casts(): array
     {

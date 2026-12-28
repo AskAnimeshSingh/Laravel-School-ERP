@@ -24,6 +24,9 @@ class SalaryStructure extends Model
 
     public const STATUS_ARCHIVED = 'archived';
 
+    /** Approved, but its effective date has not arrived. */
+    public const STATUS_SCHEDULED = 'scheduled';
+
     protected function casts(): array
     {
         return [

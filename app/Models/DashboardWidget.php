@@ -16,4 +16,19 @@ class DashboardWidget extends Model
             'is_active' => 'boolean',
         ];
     }
+
+    public function isVisibleTo(User $user): bool
+    {
+        if ($this->permission_key && ! $user->hasPermission($this->permission_key)) {
+            return false;
+        }
+
+        $roles = $this->default_roles ?? [];
+
+        if ($roles === [] || $user->isManagement()) {
+            return true;
+        }
+
+        return $user->role && in_array($user->role->code, $roles, true);
+    }
 }

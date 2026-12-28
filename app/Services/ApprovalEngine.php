@@ -125,7 +125,65 @@ class ApprovalEngine
         $this->assertOpen($request);
         $this->preventSelfApproval($request, $actor);
 
+        if (! $this->mayReject($request, $actor)) {
+            throw new RuntimeException('You are not allowed to reject this request at its current step.');
+        }
+
         return $this->transition($request, $actor, 'reject', ApprovalRequest::STATUS_REJECTED, $note);
+    }
+
+    public function returnForCorrection(ApprovalRequest $request, User $actor, string $note): ApprovalRequest
+    {
+        $this->assertStatus($request, [
+            ApprovalRequest::STATUS_PENDING_VERIFY,
+            ApprovalRequest::STATUS_PENDING_RECOMMEND,
+            ApprovalRequest::STATUS_PENDING_APPROVAL,
+        ]);
+        $this->preventSelfApproval($request, $actor);
+
+        if (! $this->mayReject($request, $actor)) {
+            throw new RuntimeException('You are not allowed to return this request at its current step.');
+        }
+
+        $request->payload = ($request->payload ?? []) + ['returned_from' => $request->status];
+
+        return $this->transition($request, $actor, 'return', ApprovalRequest::STATUS_RETURNED, $note);
+    }
+
+    public function resubmit(ApprovalRequest $request, User $actor, string $note): ApprovalRequest
+    {
+        $this->assertStatus($request, [ApprovalRequest::STATUS_RETURNED]);
+
+        if ((int) $request->created_by !== (int) $actor->id) {
+            throw new RuntimeException('Only the person who raised the request can send it again.');
+        }
+
+        $payload = $request->payload;
+        $status = $payload['returned_from'] ?? ApprovalRequest::STATUS_PENDING_APPROVAL;
+        unset($payload['returned_from']);
+        $request->payload = $payload;
+
+        return $this->transition($request, $actor, 'resubmit', $status, $note);
+    }
+
+    /**
+     * Management may reject anything still undecided or awaiting execution. Others only the step
+     * that is theirs: principal for leave and recommendations, accounts for verification.
+     */
+    public function mayReject(ApprovalRequest $request, User $actor): bool
+    {
+        if ($actor->isManagement()) {
+            return true;
+        }
+
+        return match ($request->status) {
+            ApprovalRequest::STATUS_PENDING_VERIFY => $actor->hasAnyPermission('fees.waiver.verify', 'fees.refund.verify', 'staff.appoint.verify'),
+            ApprovalRequest::STATUS_PENDING_RECOMMEND => $actor->hasRole('principal'),
+            ApprovalRequest::STATUS_PENDING_APPROVAL => $request->type === ApprovalRequest::TYPE_LEAVE
+                && ! ($request->payload['requires_management'] ?? false)
+                && $actor->hasRole('principal'),
+            default => false,
+        };
     }
 
     public function markPendingExecution(ApprovalRequest $request, User $actor, ?string $note = null): ApprovalRequest
@@ -172,7 +230,21 @@ class ApprovalEngine
     {
         $this->assertOpen($request);
 
-        return $this->transition($request, $actor, 'cancel', ApprovalRequest::STATUS_CANCELLED, $note);
+        if ((int) $request->created_by !== (int) $actor->id && ! $actor->isManagement()) {
+            throw new RuntimeException('Only the requester or management can cancel a request.');
+        }
+
+        return DB::transaction(function () use ($request, $actor, $note): ApprovalRequest {
+            $subject = $request->subject;
+            if ($subject && array_key_exists('status', $subject->getAttributes())) {
+                $draftAgain = in_array($request->type, [ApprovalRequest::TYPE_STAFF_APPOINTMENT, ApprovalRequest::TYPE_FEE_STRUCTURE_PUBLISH], true);
+                if (! in_array($request->type, [ApprovalRequest::TYPE_PAYMENT_REVERSAL, ApprovalRequest::TYPE_RESULT_CORRECTION], true)) {
+                    $subject->forceFill(['status' => $draftAgain ? 'draft' : 'cancelled'])->save();
+                }
+            }
+
+            return $this->transition($request, $actor, 'cancel', ApprovalRequest::STATUS_CANCELLED, $note);
+        });
     }
 
     private function transition(ApprovalRequest $request, User $actor, string $action, string $status, ?string $note = null): ApprovalRequest

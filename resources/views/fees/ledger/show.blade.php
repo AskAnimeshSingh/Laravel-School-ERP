@@ -56,11 +56,14 @@
                 <td>{{ \App\Support\Money::format($payment->amount) }}</td>
                 <td><x-status-pill :status="$payment->status" /></td>
                 <td class="text-right">
+                    @if ($payment->receipt)
+                        <a href="{{ route('fees.payments.receipt', $payment) }}" class="erp-btn-secondary erp-btn-sm mb-1">Receipt</a>
+                    @endif
                     @if ($payment->status === 'posted' && auth()->user()->hasPermission('fees.collect'))
                         <form method="POST" action="{{ route('fees.payments.reverse', $payment) }}" class="inline flex flex-col items-end gap-1">
                             @csrf
                             <input name="reason" class="erp-input max-w-[140px] text-xs" placeholder="Reason" required>
-                            <button class="erp-btn-danger erp-btn-sm" data-confirm-archive data-confirm-title="Reverse payment?" data-confirm-body="Invoice allocations will be rolled back.">Reverse</button>
+                            <button class="erp-btn-danger erp-btn-sm" data-confirm-archive data-confirm-title="Reverse payment?" data-confirm-body="Invoice allocations will be rolled back.">{{ auth()->user()->isManagement() ? 'Reverse' : 'Ask to reverse' }}</button>
                         </form>
                     @endif
                 </td>
@@ -69,4 +72,43 @@
             <tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">No payments recorded.</td></tr>
         @endforelse
     </x-data-table>
+
+    @if ($ledger['adjustments']->isNotEmpty())
+        <h2 class="mb-2 mt-6 text-sm font-semibold text-slate-900">Waivers and scholarships</h2>
+        <x-data-table :headers="['Type', 'Amount', 'Reason', 'From', 'Status', '']">
+            @foreach ($ledger['adjustments'] as $adjustment)
+                <tr>
+                    <td class="capitalize">{{ $adjustment->type }}</td>
+                    <td>{{ \App\Support\Money::format($adjustment->amount) }}</td>
+                    <td>{{ $adjustment->reason }}</td>
+                    <td>{{ optional($adjustment->effective_from)->format('d M Y') }}</td>
+                    <td><x-status-pill :status="$adjustment->status" /></td>
+                    <td class="text-right">
+                        @if ($adjustment->status === 'active' && auth()->user()->isManagement())
+                            <form method="POST" action="{{ route('fees.waivers.cancel', $adjustment) }}" class="flex flex-col items-end gap-1">
+                                @csrf
+                                <input name="reason" class="erp-input max-w-[160px] text-xs" placeholder="Reason" required>
+                                <button class="erp-btn-danger erp-btn-sm">Cancel concession</button>
+                            </form>
+                        @endif
+                    </td>
+                </tr>
+            @endforeach
+        </x-data-table>
+    @endif
+
+    @if ($ledger['refunds']->isNotEmpty())
+        <h2 class="mb-2 mt-6 text-sm font-semibold text-slate-900">Refunds · {{ \App\Support\Money::format($ledger['refunded']) }} returned</h2>
+        <x-data-table :headers="['Refund receipt', 'Against', 'Amount', 'Reason', 'Status']">
+            @foreach ($ledger['refunds'] as $refund)
+                <tr>
+                    <td class="font-mono text-xs">{{ $refund->refund_receipt_no ?? '—' }}</td>
+                    <td class="font-mono text-xs">{{ $refund->feePayment?->receipt?->receipt_no }}</td>
+                    <td>{{ \App\Support\Money::format($refund->amount) }}</td>
+                    <td>{{ $refund->reason }}</td>
+                    <td><x-status-pill :status="$refund->status" /></td>
+                </tr>
+            @endforeach
+        </x-data-table>
+    @endif
 @endsection

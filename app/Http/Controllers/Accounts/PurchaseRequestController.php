@@ -40,7 +40,7 @@ class PurchaseRequestController extends Controller
             'vendor_id' => ['nullable', 'exists:vendors,id'],
             'vendor_name' => ['nullable', 'string', 'max:200'],
             'quote_amount' => ['nullable', 'numeric', 'min:0'],
-            'quote' => ['nullable', 'file', 'max:5120'],
+            'quote' => ['nullable', 'file', 'max:5120', 'mimes:jpg,jpeg,png,webp,pdf'],
         ]);
 
         try {
@@ -85,6 +85,19 @@ class PurchaseRequestController extends Controller
         }
 
         return back()->with('success', 'Submitted for approval.');
+    }
+
+    public function receive(Request $request, PurchaseRequest $purchaseRequest, PurchaseRequestService $service): RedirectResponse
+    {
+        $data = $request->validate(['receipt_notes' => ['required', 'string', 'max:500']]);
+
+        try {
+            $service->receive($purchaseRequest, $request->user(), $data['receipt_notes']);
+        } catch (RuntimeException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return back()->with('success', 'Goods recorded as received.');
     }
 
     public function execute(Request $request, PurchaseRequest $purchaseRequest, PurchaseRequestService $service): RedirectResponse

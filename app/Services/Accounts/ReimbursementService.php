@@ -7,6 +7,8 @@ use App\Models\Reimbursement;
 use App\Models\User;
 use App\Services\ApprovalEngine;
 use App\Services\AuditLogger;
+use App\Services\Notifier;
+use App\Services\NumberSequence;
 use App\Services\PublicUploadService;
 use App\Services\SettingsService;
 use Illuminate\Http\UploadedFile;
@@ -156,6 +158,14 @@ class ReimbursementService
             throw new RuntimeException('Not allowed to pay reimbursements.');
         }
 
+        if ((int) $reimbursement->claimant_id === (int) $actor->id) {
+            throw new RuntimeException('You cannot pay your own claim.');
+        }
+
+        if (! $reimbursement->bill_path && ! $actor->isManagement()) {
+            throw new RuntimeException('No bill is attached. Only management can pay without one.');
+        }
+
         return DB::transaction(function () use ($reimbursement, $actor, $paymentReference, $note): Reimbursement {
             $voucherNo = $this->nextVoucherNo();
             $reimbursement->status = Reimbursement::STATUS_PAID;
@@ -164,6 +174,9 @@ class ReimbursementService
             $reimbursement->paid_by = $actor->id;
             $reimbursement->paid_at = now();
             $reimbursement->save();
+
+            $this->approvals->execute($reimbursement->approvalRequest, $actor, $paymentReference);
+            app(Notifier::class)->users($reimbursement->claimant, 'Reimbursement paid', 'Voucher '.$voucherNo, 'reimbursement.paid');
 
             $this->auditLogger->log('accounts', 'reimbursement.pay', $reimbursement, null, [
                 'voucher_no' => $voucherNo,
@@ -189,7 +202,7 @@ class ReimbursementService
     {
         $short = $this->settings->get('identity', 'short_name', 'MAPMV') ?: 'MAPMV';
         $year = now('Asia/Kolkata')->format('Y');
-        $count = Reimbursement::query()->whereNotNull('voucher_no')->count() + 1;
+        $count = NumberSequence::next('reimbursement', Reimbursement::query()->whereNotNull('voucher_no')->count());
 
         return sprintf('RMB/%s-%s/%05d', $short, $year, $count);
     }

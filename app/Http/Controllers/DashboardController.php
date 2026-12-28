@@ -6,12 +6,13 @@ use App\Models\AuditLog;
 use App\Models\DashboardWidget;
 use App\Services\SettingsService;
 use App\Services\SidebarService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request, SidebarService $sidebarService, SettingsService $settings): View
+    public function __invoke(Request $request, SidebarService $sidebarService, SettingsService $settings): View|RedirectResponse
     {
         $user = $request->user();
 
@@ -19,26 +20,17 @@ class DashboardController extends Controller
             ->where('is_active', true)
             ->orderBy('sort_order')
             ->get()
-            ->filter(function (DashboardWidget $widget) use ($user): bool {
-                if ($widget->permission_key && ! $user->hasPermission($widget->permission_key)) {
-                    return false;
-                }
-
-                $roles = $widget->default_roles ?? [];
-
-                if ($roles === [] || $user->isManagement()) {
-                    return true;
-                }
-
-                return $user->role && in_array($user->role->code, $roles, true);
-            })
+            ->filter(fn (DashboardWidget $widget): bool => $widget->isVisibleTo($user))
             ->values();
 
-        $activity = AuditLog::query()
-            ->with('user:id,name')
-            ->latest('created_at')
-            ->limit(12)
-            ->get();
+        if ($user->hasRole('parent', 'student')) {
+            return redirect()->route('portal.home');
+        }
+
+        // Only roles allowed to read the audit trail see who did what.
+        $activity = $user->hasPermission('activity.view') || $user->hasPermission('audit.view')
+            ? AuditLog::query()->with('user:id,name')->latest('created_at')->limit(12)->get()
+            : collect();
 
         return view('dashboard.index', [
             'sidebar' => $sidebarService->forUser($user),

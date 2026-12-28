@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Exams;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicSession;
 use App\Models\ExamSubject;
+use App\Models\MarksEntry;
 use App\Models\TeacherAllocation;
 use App\Services\Exams\MarksService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\View\View;
 use RuntimeException;
 
@@ -70,17 +72,41 @@ class MarksController extends Controller
         $sectionId = (int) $request->input('section_id');
         $this->authorizeSection($request, $examSubject, $sectionId);
 
-        $marks->submitMarks($examSubject, $sectionId, $request->user());
+        $count = $marks->submitMarks($examSubject, $sectionId, $request->user());
 
-        return back()->with('success', 'Marks submitted for approval.');
+        return $count
+            ? back()->with('success', $count.' marks submitted for approval.')
+            : back()->with('error', 'There are no saved draft marks to submit.');
     }
 
     public function approve(Request $request, ExamSubject $examSubject, MarksService $marks): RedirectResponse
     {
         $examSubject->load('examination');
-        $count = $marks->approveMarks($examSubject->examination, $request->user());
+        try {
+            $count = $marks->approveMarks($examSubject->examination, $request->user());
+        } catch (RuntimeException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
 
         return back()->with('success', "Approved {$count} mark sheet(s).");
+    }
+
+    public function correct(Request $request, MarksEntry $entry, MarksService $marks): RedirectResponse
+    {
+        $data = $request->validate([
+            'marks_obtained' => ['nullable', 'numeric'],
+            'grade' => ['nullable', 'string', 'max:10'],
+            'descriptive_remark' => ['nullable', 'string', 'max:255'],
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+
+        try {
+            $marks->requestCorrection($entry, Arr::except($data, 'reason'), $data['reason'], $request->user());
+        } catch (RuntimeException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return back()->with('success', 'Correction sent to management for approval.');
     }
 
     private function authorizeSection(Request $request, ExamSubject $examSubject, int $sectionId): void
