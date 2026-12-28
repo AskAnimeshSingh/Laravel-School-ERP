@@ -17,7 +17,7 @@ DirectoryIndex index.php
 
     # Never serve notes, specs, dumps or logs that sit beside index.php
     RewriteCond %{REQUEST_FILENAME} -f
-    RewriteRule ^[^/]+\.(md|pdf|txt|sql|log|zip|sqlite|bak|sh|yml|yaml)$ - [F,L]
+    RewriteRule ^[^/]+\.(md|pdf|txt|sql|log|zip|sqlite|bak|sh|yml|yaml)$ - [F,L,NC]
 
     # Serve public assets from /public while keeping root index.php
     RewriteRule ^build/(.*)$ public/build/$1 [L]
